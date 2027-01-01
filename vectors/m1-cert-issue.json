@@ -1,0 +1,31 @@
+{
+  "name": "m1-cert-issue",
+  "source": "JT/T 1179—2018 表 18（L880–L905）+ 固定测试密钥自生成；签名只记录（签名类向量规则）",
+  "created": "2027-01-01",
+  "inputs": {
+    "issuer_private_key_hex": "0e5b9c1a2f7d3e4c8a6b0d5f2e9c1a4b7d3f6e8c0a5b2d4f7e9c1a3b6d8f0e5c",
+    "center_private_key_hex": "3a7f1c5e9b2d48a6c0e4f7b1d5a8c3e69f2b4d7a0c5e8f1b3d6a9c2e5f8b4d70",
+    "issuer_code_hex": "11010800",
+    "expiry_mmyy_hex": "1299",
+    "record_no_hex": "000001",
+    "center_ca_key_index_hex": "01",
+    "serial_number_hex": "00a1b2",
+    "cert_expiry_mmyy_hex": "1299"
+  },
+  "expected": {
+    "length": 117,
+    "record_header_hex": "24",
+    "service_indicator_hex": "01010000",
+    "center_ca_public_key_index_hex": "01",
+    "certificate_format_hex": "12",
+    "issuer_id_hex": "11010800",
+    "expiry_date_hex": "1299",
+    "serial_number_hex": "00a1b2",
+    "sign_alg_id_hex": "04",
+    "enc_alg_id_hex": "04",
+    "key_params_id_hex": "00",
+    "public_key_length_hex": "21",
+    "public_key_hex": "032c0b6244c4d06160db154db0f57cb3daf3d77f5507c72959a66b220e615e5077",
+    "signature_hex": "593091fea2aeaa2cb6647bd474aa27e31c6e696619c99b14df3d74ae2aa131723e7726ebe9f8c2e7bd2bbb1d3859bd54d29db2e7b6f6631f38dc4693114aab82"
+  }
+}

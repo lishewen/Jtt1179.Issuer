@@ -1,0 +1,27 @@
+{
+  "name": "m1-cert-request",
+  "source": "JT/T 1179—2018 表 17（L853–L879）+ 固定测试密钥自生成；签名只记录（签名类向量规则）",
+  "created": "2027-01-01",
+  "inputs": {
+    "issuer_private_key_hex": "0e5b9c1a2f7d3e4c8a6b0d5f2e9c1a4b7d3f6e8c0a5b2d4f7e9c1a3b6d8f0e5c",
+    "issuer_code_hex": "11010800",
+    "expiry_mmyy_hex": "1299",
+    "record_no_hex": "000001"
+  },
+  "expected": {
+    "length": 116,
+    "record_header_hex": "23",
+    "service_indicator_hex": "01010000",
+    "certificate_format_hex": "02",
+    "issuer_code_hex": "11010800",
+    "expiry_date_hex": "1299",
+    "record_no_hex": "000001",
+    "sign_alg_id_hex": "04",
+    "enc_alg_id_hex": "04",
+    "key_params_id_hex": "00",
+    "public_key_length_hex": "21",
+    "public_key_hex": "032c0b6244c4d06160db154db0f57cb3daf3d77f5507c72959a66b220e615e5077",
+    "signed_bytes_length": 52,
+    "signature_hex": "e882ce0d761393846c2fcb77c5fa8d5ec9565441567e7b67afffa7bfc7743a5706cfd49235792d6b8ece723b2dc02430195a54de28c6ad54ec55d8d79a4782f9"
+  }
+}
