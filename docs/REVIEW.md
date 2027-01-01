@@ -482,3 +482,41 @@ ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 
 - **BTool 解析器核对：未做**——环境无 BTool（简报预设），需人工用 BTool（https://www.btool.cn/parse-transport-qrcode）核对 1 组码值字段（建议用 vectors/m2-qr-min.json 的 qr_bytes_hex，不得上传生产密钥/码值）；结果请人工补充到本节。
 - OPEN-QUESTIONS：本链（WP6.3/6.4/6.5）无新增（未遇标准歧义或停止条件，Q 编号未推进到 Q21）。既有相关项：Q9/Q17（客户端私钥安全存储与下发通道）、Q16（版本取值）、Q19（JWT 时钟）——均已在条款对照表备注引用。
 - 偏离项（WP6.3/6.4/6.5）：① SPKI 算法前缀实测 26 字节（简报预估"约 23 字节"），方法一致（BIT STRING 内容前缀拼 04||x||y）；② m4 公钥推导以纯 Python 曲线数量乘实现并与证书/记录公钥比对自检；③ 验签脚本临时目录显式固定 /tmp（tempfile 默认 TMPDIR 指向仓库 .openclaw/tmp，不符合简报要求，已改）；④ 负例路径补充验证（简报仅要求成功路径）。
+
+
+# M6b 文档（部署/运维/客户端接入/受理端接入）
+
+日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M6b）。
+
+提交链：WP6.6a（6ffe6f3）→ WP6.6b（728d805）→ WP6.6c（0910b87）→ WP6.6d（64a96e1）→ WP6.6e（本节），每 WP git commit（未 push）。纯文档链，不改 src/ 与 tests/。
+
+## 文档清单与行数
+
+| 文档 | 行数 | 内容 |
+|---|---|---|
+| docs/DEPLOYMENT.md | 149 | 前置条件（.NET 11/SQLite/Postgres/TLS 终结要求）、六节配置全表（Database/Jwt/Issuer/Keys/Seed/Otp 含必填/示例占位/默认）、EF 迁移初始化、12 步首次上线流程、测试环境 CLI 对应、已知限制（无内置 TLS/Q17/单实例内存态/无用户注册 API） |
+| docs/OPERATIONS.md | 96 | 主密钥停机轮换与回滚（keys rotate 全参数与输出）、备份（密文 + 主密钥分离保管）、日志与审计（issued_codes 只存 SHA-256；log-hygiene 脚本）、证书/授权到期与更新、错误码处置表、监控建议与基准复跑 |
+| docs/CLIENT-INTEGRATION.md | 180 | 联机（login/apply/refresh 节流/otp+reverify/429 处理/时钟）、脱机（key→载体→OfflineCompleter.Complete C# 示例→展示约束）、错误处理速查 |
+| docs/ACCEPTOR-INTEGRATION.md | 101 | 6.3.2 a)–d) 与 VerifyAsync 8 步对照、C# 用法示例（registry/白名单/replayStore/clockSkew/sm2UserId）、12 结果码 + Detail 短码处置表、clockSkew 影响面与建议值、白名单/中心公钥装载、离线验码 |
+
+## 自检结果（WP6.6e）
+
+- 一次性 python3 检查（/tmp/jtt1179-doccheck.py，不入库）：四份文档中 **15 个 /api/v1/... 路径**逐一 grep src/Jtt1179.Host（MapGroup/MapPost/MapPut/MapGet 字面量）全部存在；**13 个错误字符串**（session-invalid/invalid-credentials/reverify-failed/identity-verification-required/refresh-too-fast/account-frozen/account-closed/risk-level/invalid-request/certificate-invalid/issuer-mismatch/certificate-expired/already-exists/no-profile）字面量全部存在于 Host 或其发码策略来源 Jtt1179.Issuer（risk-level 经 PolicyDecision.Reason 透传为 error 字段）；DEPLOYMENT 的 Section:Property 配置键逐一核对 GetSection 与 Options 属性。**缺失项 = 0**（self-check OK: 0 missing）。
+- JSON 示例合法性：四份文档全部 JSON 示例经 python3 json.loads 校验通过（CLIENT-INTEGRATION 两处伪 JSON 速记在提交前已改为表格文字）。
+- 标识符核对方式：每个文档写完后 grep src/（-e 处理 -- 前缀参数）确认命令行参数（keys rotate/provider/connection/old-master/new-master、qr png/filter/latency）、响应字段（qrBase64/createdAtUtc/expiresAt/publicKeyBase64/privateKeyBase64/issuerSignedBytesBase64/issuerSignatureBase64/validSeconds/authorizationExpiryUtc/expiresIn/retryAfterSeconds）、结果码与 Detail 短码（12 个结果码、decode:* 8 种、ok/replay 等）真实存在；无编造功能（未写内置 TLS、未写管理 UI、未写用户注册 API）。
+
+## 如实写明的未实现/未实测项
+
+- **Postgres 未实测**：DEPLOYMENT §4 明确开发/测试/冒烟均在 SQLite 上，Postgres（UseNpgsql）上线前需在目标版本演练。
+- **在线主密钥轮换未实现**：OPERATIONS §1 按停机步骤写，无管理 API 路径。
+- **防重放/节流/OTP 单实例内存态**：ACCEPTOR §2 明确生产/多实例需自实现 IReplayStore 共享存储（SECURITY-COMPLIANCE 9.4 b 缺口）；OPERATIONS/DEPLOYMENT 同步标注。
+- **Q17 明文下发私钥**：CLIENT §2.1 与 DEPLOYMENT §7 均写明临时方案性质与生产要求（TLS + 端侧安全存储）。
+- **无用户注册 API**：DEPLOYMENT §5 第 12 步如实写"用户由 Seed 或直接写库/后续扩展"。
+- **配置热更新未启用**：OPERATIONS §4 注明 Issuer:* 改动需重启（IOptions 快照），呼应 9.5 a) "动态调整"= 配置变更生效。
+
+## 偏离项
+
+1. **性能基准复跑命令**：简报写 `--job short`；代码入口（tests/Jtt1179.Benchmarks/Program.cs）仅拦截 `--latency`，其余参数经 BenchmarkSwitcher 透传，固定配置为代码级 3 预热 5 迭代 + InProcessEmit。OPERATIONS 按 REVIEW M6a 记录的实际命令写 `--filter '*'` 与 `--latency`，并注明 BDN 参数（如 --job）透传语义。
+2. **脱机响应无 createdAtUtc 字段**：apply(offline) 响应只含 payload/validSeconds/authorizationExpiryUtc；CLIENT 示例按实际代码与 E2eTests 语义写"第 16 字段生成时间 = 客户端当前时钟"，未虚构平台下发字段。
+3. **keys rotate 输出示例**：OPERATIONS 用具体数值 {"rotated":3,...}（简报要求 JSON 合法）；rotated=3 与 RotationTests 行数一致，connection 原样回显已作安全提示。
+
