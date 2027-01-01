@@ -1,6 +1,6 @@
 # 任务链 M6a：加固与外部验收（轮换/日志卫生、基准、OpenSSL 交叉验证、条款对照）
 
-执行者：GLM-5.3-Flash。仓库根 /Volumes/SSD/Source/Jtt1179.Issuer（git main；本链不要 push）。
+执行者：GLM-5.3-Flash。仓库根 <仓库目录>（git main；本链不要 push）。
 
 先读：docs/PLAN.md §5 M6 表（WP6.1～WP6.4）、§7；docs/REVIEW.md 的 M5a/M5b 小结；spec/JTT1179-2018.txt 第 9 章（L890 起 9.3/9.4/9.5/9.6）与第 11 章（grep 11. 定位）；src/Jtt1179.Host/Data/KeysOptions.cs、MasterKeyResolver.cs、Program.cs、Data/IssuerDbContext.cs；src/Jtt1179.Tools/CommandRunner.cs；vectors/ 各文件；docs/OPEN-QUESTIONS.md。
 

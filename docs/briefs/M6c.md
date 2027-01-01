@@ -1,6 +1,6 @@
 # 任务链 M6c：渗透测试修复（WP6.5 整改）
 
-执行者：GLM-5.3-Flash。仓库根 /Volumes/SSD/Source/Jtt1179.Issuer（git main；不要 push）。
+执行者：GLM-5.3-Flash。仓库根 <仓库目录>（git main；不要 push）。
 
 背景：kali agent 在 kali 节点做了黑盒+灰盒渗透测试（报告已复制到 docs/PENTEST-REPORT.md，请先读）。需按下面的决定修复代码/配置/文档。
 

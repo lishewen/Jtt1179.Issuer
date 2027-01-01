@@ -1,6 +1,6 @@
 # JT/T 1179—2018 交通一卡通二维码发码平台 自研计划
 
-版本：v1.2（2027-01-01）　目标运行时：C# / .NET 11（本机 SDK 11.0.101）　仓库根：/Volumes/SSD/Source/Jtt1179.Issuer（git 管理；GitHub 私有仓库，禁止公开）
+版本：v1.2（2027-01-01）　目标运行时：C# / .NET 11（本机 SDK 11.0.101）　仓库根：<仓库目录>（git 管理；GitHub 私有仓库，禁止公开）
 
 ## 0. 阅读指南
 
@@ -413,7 +413,7 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 ~~~
 任务链：M{n}（{名称}）。严格按 PLAN.md §5 M{n} 表格逐个 WP 完成，顺序不得调换。
 已定设计：PLAN.md §3 §4 §4.1（公共 API 不得改动；需要改就是设计问题，停下报告）。
-输入：spec/JTT1179-2018.txt 指定行段（用 read 工具 offset/limit 读取；全角字符；只读）；WP0.2 另需 spec/JT978.2-2023.txt L1715–L1750。所有路径相对仓库根 /Volumes/SSD/Source/Jtt1179.Issuer。
+输入：spec/JTT1179-2018.txt 指定行段（用 read 工具 offset/limit 读取；全角字符；只读）；WP0.2 另需 spec/JT978.2-2023.txt L1715–L1750。所有路径相对仓库根 <仓库目录>。
 允许修改：src/Jtt1179.{X}/**、tests/Jtt1179.{X}.Tests/**、vectors/**、docs/OPEN-QUESTIONS.md（只追加）。
 允许命令：dotnet build、dotnet test、git status/diff/add/commit（不 push）。
 禁止：新增 NuGet 包；修改 Directory.*.props；修改其他项目；改动 spec/；写死任何密钥到 src/。

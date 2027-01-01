@@ -1,6 +1,6 @@
 # 任务链 M5b：平台宿主 II——管理 API、CLI、主密钥来源（Jtt1179.Host、Jtt1179.Tools）
 
-执行者：GLM-5.3-Flash。仓库根 /Volumes/SSD/Source/Jtt1179.Issuer（git main；本链不要 push）。
+执行者：GLM-5.3-Flash。仓库根 <仓库目录>（git main；本链不要 push）。
 
 先读：docs/briefs/M5a.md（§"总体决定"与端点风格，沿用）、docs/PLAN.md 的 §5 M5 表（WP5.4/5.5）与 WP6.1 行、§7；docs/SPEC-QRCODE.md 第 2 节表 17、表 18；src/Jtt1179.Crypto/CertificateAuthority.cs（CreateRequest / SignRequest / Issue / VerifyCertificate 的实际签名，直接复用，不要改）；src/Jtt1179.Core/IssuerCertificateRequest.cs、IssuerCertificate.cs 的公开成员；src/Jtt1179.Host/Program.cs、QrCode/IssueEndpoints.cs、Auth/AuthEndpoints.cs（风格）；tests/Jtt1179.Host.IntegrationTests/TestHost.cs（基建复用方式）；docs/REVIEW.md M5a 小结（Q17–Q20）；docs/OPEN-QUESTIONS.md。
 

@@ -1,6 +1,6 @@
 # 任务链 M5a：平台宿主 I——数据模型、认证会话、发码 API、端到端（Jtt1179.Host）
 
-执行者：GLM-5.3-Flash。仓库根 /Volumes/SSD/Source/Jtt1179.Issuer（git main；本链不要 push）。
+执行者：GLM-5.3-Flash。仓库根 <仓库目录>（git main；本链不要 push）。
 
 先读：docs/PLAN.md 的 §4（结构）、§5 M5 表、§7；docs/SPEC-QRCODE.md 第 2、4 节；spec/JTT1179-2018.txt L246–L265（6.3.1）、L919–L933（9.5、9.6）；docs/REVIEW.md 的 M3/M4 小结；src/Jtt1179.Issuer/*.cs、src/Jtt1179.Verifier/*.cs、src/Jtt1179.Crypto/KeyProtector.cs（实际 API，直接用，不要改）。用 read 工具 offset/limit 分段读。
 

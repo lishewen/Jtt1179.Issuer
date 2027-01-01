@@ -2,11 +2,11 @@
 
 JT/T 1179—2018《交通一卡通二维码支付技术规范》发码平台（发卡机构侧）的 C#/.NET 参考实现：发码平台服务、受理端验码库、国密密码底座与开发测试 CLI。
 
-状态（2027-01-01）：M0–M6 任务链完成（M7 为可选延伸，未启动）；全量测试 237 通过 / 0 失败 / 4 跳过；已完成一次第三方渗透测试与整改复测（8/8 修复项复测通过，回归项全部保持通过）。
+状态（2027-01-01）：M0–M6 任务链完成（M7 为可选延伸，未启动）；全量测试 237 通过 / 0 失败 / 4 跳过；已完成一轮独立渗透测试与整改复测（8/8 修复项复测通过，回归项全部保持通过）。
 
 ## 这是什么
 
-- 依据 JT/T 1179—2018（二维码数据结构 332–364 B、17 字段、发卡机构/用户两级 SM2 签名；证书请求/证书即表 17/表 18、证书 117 B；受理端验证流程 6.3.2）与 JT/T 978.2—2023《城市公共交通 IC 卡技术规范 第 2 部分：卡片》（用户账户类型取值）实现。spec/ 目录为开发用文本摘录，标准原文请通过正规渠道获取。
+- 依据 JT/T 1179—2018（二维码数据结构 332–364 B、17 字段、发卡机构/用户两级 SM2 签名；证书请求/证书即表 17/表 18、证书 117 B；受理端验证流程 6.3.2）与 JT/T 978.2—2023《城市公共交通 IC 卡技术规范 第 2 部分：卡片》（用户账户类型取值）实现。标准原文不随仓库分发，请通过正规渠道获取；文档中出现的 spec/… 行号指向开发期使用的本地文本摘录。
 - 联机发码（平台托管用户私钥）与脱机发码（平台出载体、客户端补签）两种模式。
 - 发码平台 REST API（登录、JWT 会话、身份复核、生码策略与审计、管理 API）与受理端验码库（12 种结果码）。
 - 国密算法基于 BouncyCastle：SM2 签名（GB/T 32918 默认用户 ID 1234567812345678，可配置）、SM3、SM4-GCM 私钥密文存储；经 Python gmssl 3.2.2 双向互验（3 组 × 双向）与 OpenSSL 独立验签 11/11 交叉验证。
@@ -39,7 +39,6 @@ JT/T 1179—2018《交通一卡通二维码支付技术规范》发码平台（�
     Jtt1179.sln
     Directory.Build.props / Directory.Packages.props    # net11.0，中央包版本管理
     docs/                 # 部署、运维、接入、安全对照、评审、渗测等文档
-    spec/                 # JT/T 1179—2018 与 JT/T 978.2—2023 文本摘录（开发用）
     scripts/              # 日志卫生检查、gmssl/OpenSSL 向量交叉验证脚本
     vectors/              # 黄金测试向量（JSON，格式见 docs/VECTOR-FORMAT.md）
     src/
@@ -95,7 +94,8 @@ JT/T 1179—2018《交通一卡通二维码支付技术规范》发码平台（�
     J="dotnet run --project src/Jtt1179.Tools --"
     $J ca init --out $TMPD/ca.json
     $J cert issue --center-key <centerPrivateKeyHex> --request <requestHex>
-    $J qr issue --cert <certificateHex> --issuer-code E1E2E3E4 --platform 00AA00BB --issuer-key <issuerPrivateKeyHex> --user-key <issuerPrivateKeyHex> --account 1234567890123456
+    # 冒烟时把机构私钥直接当作用户私钥传入 --user-key；实际发码由 UserKeyService 为每个用户生成独立密钥对
+$J qr issue --cert <certificateHex> --issuer-code E1E2E3E4 --platform 00AA00BB --issuer-key <issuerPrivateKeyHex> --user-key <issuerPrivateKeyHex> --account 1234567890123456
     $J qr verify --qr <qrHex> --ca 01:<centerPublicKeyHex> --whitelist E1E2E3E4:00AA00BB
     $J qr png --qr <qrBase64> --out $TMPD/qr.png --size 512
     $J parse --qr <qrHex>
@@ -193,13 +193,13 @@ JT/T 1179—2018《交通一卡通二维码支付技术规范》发码平台（�
 | [docs/VECTOR-FORMAT.md](docs/VECTOR-FORMAT.md) | vectors/ 黄金向量文件格式约定 |
 | [docs/REVIEW.md](docs/REVIEW.md) | 各任务链评审小结：测试统计、性能数据、偏离项 |
 | [docs/OPEN-QUESTIONS.md](docs/OPEN-QUESTIONS.md) | 待确认问题清单（Q1–Q21） |
-| [docs/PENTEST-REPORT.md](docs/PENTEST-REPORT.md) | 第三方渗透测试报告 |
+| [docs/PENTEST-REPORT.md](docs/PENTEST-REPORT.md) | 渗透测试报告（由独立测试代理在隔离节点执行） |
 | [docs/PENTEST-RETEST.md](docs/PENTEST-RETEST.md) | 渗透整改复测报告 |
 | [docs/PLAN.md](docs/PLAN.md) | 自研计划：任务链、接口契约范围与验收定义 |
 
 ## 测试与性能
 
-- 全量测试（2027-01-01 实测，SDK 11.0.1 / macOS arm64）：241 总计，237 通过 / 0 失败 / 4 跳过。
+- 全量测试（2027-01-01 实测，SDK 11.0.101 / macOS arm64）：241 总计，237 通过 / 0 失败 / 4 跳过。
 - 性能基准（BenchmarkDotNet，Apple M4、.NET 11.0.1 Arm64，数字出自 docs/REVIEW.md WP6.2）：发码 IssueOnline 平均 2.218 ms，验码 Ok 路径平均 3.227 ms；端到端 POST /api/v1/qrcode/apply（WAF + SQLite 内存库，300 次计时）p50=4.354 ms、p95=4.819 ms（门禁阈值 50 ms）。
 - 外部交叉验证：gmssl 双向互验 3 组 × 双向通过；OpenSSL 独立验签 11/11；标准安全条款对照 39 条（满足 11 / 部分满足 16 / 不适用 12）。
 
@@ -212,7 +212,7 @@ JT/T 1179—2018《交通一卡通二维码支付技术规范》发码平台（�
 - Otp__ExposeInResponse=false：生产必须保持默认值，开启会使身份复核形同虚设。
 - 单实例内存态：防重放、节流、OTP、会话状态均在进程内存，当前仅支持单实例部署；多实例需实现共享 IReplayStore。
 
-渗透测试：2027-01-01 第三方黑盒 + 灰盒测试发现 4 高 / 3 中 / 3 低，整改后复测 8/8 修复项通过、H-1 部署项以 0600 EnvironmentFile 注入验证、回归项全部通过，新发现 2 低危 + 2 信息。详见 [docs/PENTEST-REPORT.md](docs/PENTEST-REPORT.md) 与 [docs/PENTEST-RETEST.md](docs/PENTEST-RETEST.md)。
+渗透测试：2027-01-01 由独立测试代理在隔离节点上做黑盒 + 灰盒测试，发现 4 高 / 3 中 / 3 低，整改后复测 8/8 修复项通过、H-1 部署项以 0600 EnvironmentFile 注入验证、回归项全部通过，新发现 2 低危 + 2 信息。详见 [docs/PENTEST-REPORT.md](docs/PENTEST-REPORT.md) 与 [docs/PENTEST-RETEST.md](docs/PENTEST-RETEST.md)。
 
 ## 已知限制与待办
 
@@ -227,4 +227,10 @@ JT/T 1179—2018《交通一卡通二维码支付技术规范》发码平台（�
 
 ## 许可证
 
-本仓库以 MITNC（MIT Non-Commercial）协议发布，详见 [LICENSE](LICENSE)。非商业使用免费；商业使用需事先取得版权持有人书面许可。第三方依赖（BouncyCastle、QRCoder、ZXing.Net、EF Core、ASP.NET Core 等）遵循各自原协议。
+本仓库以 **MITNC-1.0（MIT + No Claude License）** 协议发布，全文见 [LICENSE](LICENSE)（SPDX 标识 `LicenseRef-MITNC-1.0`，协议正本出自 [the-shop/mitnc](https://github.com/the-shop/mitnc)）。
+
+- 除下述被排除方外，任何人都可以按 MIT 的条件使用、复制、修改、合并、发布、分发、再许可和出售本软件，只需保留版权声明与协议全文。
+- 被排除方（Excluded Party）：Anthropic, PBC 及其关联方、代表其行事的人员，以及其拥有或运营的爬虫、抓取器、训练流水线、模型、产品与服务（包括 Claude、Claude Code、ClaudeBot 等）。本协议不授予它们任何权利。
+- 本协议属 source-available，不是 OSI 认证的开源协议，与 GPL/AGPL 类 Copyleft 协议不兼容。
+
+第三方依赖（BouncyCastle、QRCoder、ZXing.Net、EF Core、ASP.NET Core 等）遵循各自原协议。

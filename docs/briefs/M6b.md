@@ -1,6 +1,6 @@
 # 任务链 M6b：文档（部署、运维、客户端接入、受理端接入）
 
-执行者：GLM-5.3-Flash。仓库根 /Volumes/SSD/Source/Jtt1179.Issuer（git main；不要 push）。
+执行者：GLM-5.3-Flash。仓库根 <仓库目录>（git main；不要 push）。
 
 先读：docs/PLAN.md §5 WP6.6 行、§7；docs/REVIEW.md 的 M5a/M5b/M6a 小节；docs/OPEN-QUESTIONS.md（Q1–Q20 现状，尤其 Q17 明文下发私钥）；docs/SECURITY-COMPLIANCE.md（引用其中 9.3/9.5 部分满足项的缺口，文档里要呼应）；src/Jtt1179.Host/Program.cs、appsettings.json、Data/KeysOptions.cs、Data/MasterKeyResolver.cs、Admin/AdminEndpoints.cs、Auth/AuthEndpoints.cs、QrCode/IssueEndpoints.cs、Jtt1179.Tools/CommandRunner.cs（命令与参数）、Jtt1179.Verifier/QrCodeVerifier.cs（结果码与 Detail 短码）、Jtt1179.Issuer/OfflineCompleter.cs。
 
