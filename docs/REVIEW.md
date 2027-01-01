@@ -138,3 +138,10 @@ tests/Jtt1179.QrCode.Tests 的 PngToLuminance：SkiaSharp SKBitmap.Decode(PNG) �
 - 每个错误码（TooShort/TooLong/BadVersion/BadDataLength/BadSignatureFormat/BadCertificateLength/BadCustomDataLength/BadFieldLength）至少一个负例；TryDecode 另有 200 组任意字节 fuzz（不抛异常）。
 - UserSignedBytes/Encode 要求 IssuerSignature 65B、Encode 额外要求 UserSignature 65B，IssuerSignedBytes 不要求签名已填——为 M4 脱机补签流程（先 3～14 后 1～16）保留。
 - 无新增 OPEN-QUESTIONS（未遇标准歧义/停止条件；库 API 差异如上，均为实现细节）。
+
+## M2 主会话评审（GLM-5.4，2027-01-01）
+
+- 全量重编：build 0 警告 0 错误；test 137 通过 / 0 失败 / 3 跳过（3 个均为环境变量门控的向量生成器）。红检查：改 332→333 后 Core.Tests 2 失败，git checkout 还原并 --no-incremental 重编后全绿。
+- 独立交叉验证（scripts/verify_vectors.py，python gmssl，不依赖 C# 代码）：m2-qr-min/mid/max 三组按 SPEC 偏移解析全部字段与 inputs 一致；发卡机构签名（证书公钥）、用户签名（码内公钥）、证书链（中心私钥推导的中心公钥验证书第 4～12 字段）四级验签全部为真。
+- SkiaSharp / ZXing.Net.Bindings.SkiaSharp 只出现在 tests/Jtt1179.QrCode.Tests；生产项目仅 QRCoder + ZXing.Net 核心。
+- 备注：TryDecode 的兜底 catch 返回 false 且 error=None，调用方只看 bool 时无影响，M3 验码器按"非 True 即 Malformed"处理。

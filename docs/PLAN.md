@@ -290,9 +290,9 @@ public sealed class CertificateAuthorityRegistry
     public bool TryGet(byte centerCaPublicKeyIndex, out byte[] centerPublicKey);
 }
 public sealed class QrCodeVerifier(CertificateAuthorityRegistry registry, IInteroperableInstitutionSet institutions,
-    IReplayStore replayStore, TimeProvider clock, TimeSpan clockSkew = default)
+    IReplayStore replayStore, TimeProvider clock, TimeSpan clockSkew = default, string? sm2UserId = null)
 {
-    public VerificationReport Verify(ReadOnlySpan<byte> qrBytes);
+    public ValueTask<VerificationReport> VerifyAsync(ReadOnlyMemory<byte> qrBytes, CancellationToken ct = default);   // sm2UserId 为空用 Sm2.DefaultUserId（Q1 可配置）
 }
 
 // ===== Jtt1179.Issuer =====
@@ -365,7 +365,7 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 |---|---|---|---|
 | WP3.1 注册表与白名单 | CertificateAuthorityRegistry、IInteroperableInstitutionSet + 内存实现 | — | 单测 4 个 |
 | WP3.2 验码编排 | QrCodeVerifier.Verify：Malformed→BadVersion→CertificateInvalid→IssuerSignatureInvalid→UserSignatureInvalid→InstitutionNotListed→CertificateExpired→AuthorizationExpired→QrExpired/NotYetValid→Replay→Ok | 顺序与 6.3.2 一致；每步失败即返回；Detail 用英文短码 | 负例矩阵：每个 VerifyResult 至少 1 个用例（篡改证书/签名/公钥/时间/机构码）；正例 1 个 |
-| WP3.3 防重放与性能 | IReplayStore 内存实现（过期清理）；BenchmarkDotNet 基准 | 窗口 = ValidSeconds + clockSkew | 同一码第二次 Verify 返回 Replay；基准：Verify（含 SM2 验签 3 次）单线程 p95 < 30ms（开发机），远低于 300ms |
+| WP3.3 防重放与性能 | IReplayStore 内存实现（过期清理）；Stopwatch 性能冒烟（BenchmarkDotNet 正式基准放 M6 WP6.2） | 窗口 = ValidSeconds + clockSkew | 同一码第二次 VerifyAsync 返回 Replay；1000 次 VerifyAsync（含 SM2 验签 3 次）单线程 p95 < 100ms 断言，实测值记入 REVIEW.md（目标 30ms，远低于 300ms） |
 
 ### M4 发码核心（Jtt1179.Issuer）
 | WP | 目标 | 要点 | 验收 |
