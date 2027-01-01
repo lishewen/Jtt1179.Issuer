@@ -352,3 +352,75 @@ tests/Jtt1179.QrCode.Tests 的 PngToLuminance：SkiaSharp SKBitmap.Decode(PNG) �
 
 - 日志/响应无私钥、码值、口令明文：登录口令仅进 PasswordHasher；私钥仅在 Unprotect 后内存中出现；日志配置未输出请求体。
 - /qrcode/key 明文下发为简报 Q9 临时方案，生产要求记 OPEN-QUESTIONS Q17。
+
+# M5b 平台宿主小结（管理 API / CLI / 主密钥来源）
+
+日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M5b）。
+
+提交链：WP5.4 → WP5.5 → WP5.8 → WP5.9，每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+
+## 改动范围
+
+- src/Jtt1179.Host/Admin/AdminEndpoints.cs（新建，管理 API 六端点，RequireAuthorization("admin")）；Program.cs 接线 MapAdminEndpoints。
+- src/Jtt1179.Tools：CommandRunner.cs（新建，进程内可测命令执行器）、Program.cs（入口转调）、csproj（引用收窄为 Core/Crypto/Issuer/Verifier + 新增 QRCoder 包引用；移除 Host/QrCode 引用，简报未要求）。
+- tests/Jtt1179.Tools.Tests（新建，加入 sln）：CommandRunnerTests 5 用例；tests/Jtt1179.Host.IntegrationTests：AdminTests（6 用例类）、ConfigTests（WP5.8，2 用例）。
+- src/Jtt1179.Host/Data/MasterKeyResolver.cs（新建）、KeysOptions（MasterKeyFile）、IssuerOptions（SingleTransactionLimit）、appsettings.json（MasterKeyFile 占位）、QrCode/IssueEndpoints（改用配置上限）。
+- docs/REVIEW.md、docs/OPEN-QUESTIONS.md（Q18 状态更新）。
+
+## 管理 API 端点表（/api/v1/admin，全部 RequireAuthorization("admin")；非 admin 403、未认证 401）
+
+| 端点 | 方法 | 成功 | 失败 |
+|---|---|---|---|
+| /admin/issuer-profile | POST | 200 {issuerCodeHex, platformNoHex, publicKeyCompressedHex}；Sm2.GenerateKeyPair + KeyProtector.Protect 存 ProtectedIssuerPrivateKey；证书列空数组 | 409 already-exists；400 invalid-request |
+| /admin/certificate-request | POST | 200 {requestHex(232), publicKeyCompressedHex}；Unprotect → CreateRequest → SignRequest → ToBytes | 409 no-profile；400 invalid-request |
+| /admin/certificate | PUT | 200 {centerCaPublicKeyIndex, issuerIdHex, expiryEnd}；存 Certificate/UpdatedAt + upsert ca_keys + registry.Add | 400 certificate-invalid / issuer-mismatch / certificate-expired / invalid-request；409 no-profile |
+| /admin/whitelist | PUT | 200 {count}；整体替换（先删后插，单次 SaveChanges 同一事务） | 400 invalid-request |
+| /admin/ca-keys | PUT | 200 {index}；upsert ca_keys + registry.Add(index, pub) | 400 invalid-request |
+| /admin/status | GET | 200 {hasProfile, hasCertificate, issuerCodeHex, platformNoHex, certificateExpiryEnd, whitelistCount, caKeyIndexes}（不含任何私钥） | — |
+
+## CLI 命令表（jtt1179；stdout 仅一个 JSON 对象缩进 2 空格；错误 stderr 一行 + 退出码 1）
+
+| 命令 | 输出 JSON | 说明 |
+|---|---|---|
+| ca init --out <file.json> | {centerPrivateKeyHex, centerPublicKeyHex, issuerPrivateKeyHex, issuerPublicKeyHex, certificateHex, requestHex, centerCaKeyIndex}（同时写文件与 stdout） | 固定开发常量：机构代码 E1E2E3E4、serial 000001、expiry 1299、ca-index 01；stderr 一行 WARNING: development/test keys only |
+| cert request --issuer-key --issuer-code --platform --expiry --record [--issuer-public-key] | {requestHex, publicKeyCompressedHex} | platform 仅校验格式（表 17 无平台字段）；显式公钥与私钥推导不一致 → 退出码 1 |
+| cert issue --center-key --request [--serial 000001] [--expiry 1299] [--ca-index 01] | {certificateHex, centerCaPublicKeyIndex(hex 字符串)} | 缺省值与 ca init 一致 |
+| qr issue --cert --issuer-code --platform --issuer-key --user-key --account [--user-account-no(20 个 0)] [--type 00] [--limit 500] [--valid 60] [--auth-expiry now+1440min] [--custom] | {qrBase64, qrHex, createdAtUtc, expiresAt} | 缺省值与宿主默认一致 |
+| qr verify --qr --ca(可重复) --whitelist(可重复) [--now] | {result, detail, paymentAccountNo, userAccountNoHex, issuerCodeHex, platformNoHex, accountType, limit, validSeconds, createdAtUtc, expiresAt, customHex} | result 非 Ok 退出码仍 0；输入非法退出码 1；--now 注入固定时钟 |
+| qr png --qr --out [--size 512] | {path, bytes} | QRCoder PngByteQRCode，ECC M；pixelsPerModule = max(1, size/模块数) |
+| parse --qr | {qrLength, fields:[{no,name,length,hex,value}×17]} | 17 个码字段逐项（名称、长度、hex、可读值），不含证书内部字段 |
+| vectors export --out | {count, dir} | 从 CWD 下 vectors/ 复制 *.json（需在仓库根运行） |
+| （无参/未知命令） | — | usage 到 stderr，退出码 1 |
+
+## 冒烟输出摘要（真实 shell，仓库根，2027-01-01）
+
+ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 12 e1e2e3e4 1299 000001…，234 hex）→ qr issue（332B / 664 hex，createdAtUtc=1798776009）→ qr verify（result=Ok，detail=ok，limit=500，validSeconds=60）→ qr png（1902 字节）→ parse（qrLength=332，fields=17，版本 0x80）→ vectors export（count=10）→ 无参（exit=1，usage）。临时文件在 /tmp 冒烟后已删除，无密钥落仓库。
+
+## WP5.8 主密钥来源与单次消费上限
+
+- 解析顺序：环境变量 JTT1179_MASTER_KEY（base64）> Keys:MasterKeyFile（文件内容 base64；Unix 权限含组/其他写位打警告日志，只记路径不记内容；文件不存在 fail-closed 抛 InvalidOperationException）> Keys:MasterKey（appsettings）；全部为空启动抛 InvalidOperationException（现状保留，消息更新为三来源）。启动校验同步校验 base64 解码后恰 16 字节。
+- Issuer:SingleTransactionLimit（uint，默认 500 分）替代 IssueEndpoints 硬编码常量；验收：配 100 → 联机码第 9 字段 = 100（QrCodeCodec.Decode 断言）。
+
+## 测试统计
+
+- 新增 13 用例：AdminTests 6（非 admin 403/未认证 401 全端点遍历、完整管理链含篡改证书 400 与重复建档 409、白名单两次整体替换+空+格式错+/me、ca-keys→发码验码 Ok、失效日期 "0001" → certificate-expired、无档案 409+status）+ Tools.Tests 5（全链 Ok、parse 17 字段、PNG 头 89 50 4E 47 且 >100B、无参退出 1、坏 hex 退出 1）+ ConfigTests 2（env 优先于配置、limit=100 进第 9 字段）。
+- 全量 dotnet test：225 通过 / 0 失败 / 4 跳过（M1 Q14 Skip + 三个 JTT1179_GENERATE_VECTORS=1 门控，与前链一致）。
+
+## 与简报描述的差异（偏离项）
+
+1. **"篡改证书首字节"改为篡改被签范围首字节（偏移 6）**：表 18 数字签名只覆盖第 4～12 字段（偏移 6～53），记录头 0x24（偏移 0）不在签名范围，篡改偏移 0 不影响 VerifyCertificate；验收意图是"证书被改必拒"，用例改为篡改证书格式字节 0x12（偏移 6）→ 400 certificate-invalid。
+2. **失效日期 "0001"（MM=00）按 certificate-expired 返回**：GetExpiryEnd 对非法 BCD 月份抛 FormatException；简报验收 5) 明确期望 400 certificate-expired，端点把"失效日期无法按 BCD MMYY 解析"归入 expired 分支。
+3. **JSON 表示细目（简报未逐项定义）**：PUT /certificate 的 expiryEnd 与 GET /status 的 certificateExpiryEnd 用 "yyyy-MM-dd"；caKeyIndexes 为 int 数组（升序）；PUT /certificate 的 centerCaPublicKeyIndex 与 PUT /ca-keys 的 index 为 int（0～255，与请求 index(0-255) 一致）；响应 hex 一律小写。
+4. **CLI JSON 细目**：ca init / cert issue 的中心公钥索引用 hex 字符串（"01"，与 --ca-index <hex2>、--ca index:pubHex 一致）；expiresAt 为 ISO 8601 UTC；qr verify 非 Ok 时数据字段为 null；错误统一 stderr 一行 + 退出码 1（二选一中选 stderr 方案，stdout 保持只有成功 JSON）。
+5. **CLI 缺省值**：cert issue --serial 000001 / --expiry 1299 / --ca-index 01；qr issue --user-account-no 全 0（20 hex）、--type 00、--limit 500、--valid 60、--auth-expiry now+1440 分钟——与宿主默认一致。
+6. **Tools csproj 引用收窄**：简报列 Core/Crypto/Issuer/Verifier + QRCoder，移除脚手架期的 Host/QrCode 引用（PNG 直接用 QRCoder PngByteQRCode 以支持 --size 目标尺寸换算 pixelsPerModule）。
+7. **MasterKeyFile 缺文件 fail-closed**：配置了 Keys:MasterKeyFile 但文件不存在时抛 InvalidOperationException（而非静默回退到 Keys:MasterKey），避免误用弱来源；简报未定义该分支。
+8. **issuer-profile 落库 Sm2UserId 取 IssuerOptions.Sm2UserId**：保持 QrCodeIssuer（用 profile 行）与验码器（用 options）的签名 userId 一致；简报请求体无该字段。
+9. **vectors export 源目录取 CWD/vectors**：简报写"仓库 vectors/"，CLI 无法定位仓库根，约定在仓库根运行；冒烟与 REVIEW 已注明。
+
+## 安全红线自查
+
+- 日志/响应/CLI 输出无私钥、码值、口令明文；ca init 密钥仅写 --out 指定文件并打 dev/test 告警；MasterKeyFile 告警只记路径。
+- 管理 API 全部 admin 策略；/admin/status 不含任何私钥；证书不可解析时 certificateExpiryEnd 为 null。
+- 冒烟用密钥由运行时生成，/tmp 临时文件跑完即删；仓库内无任何真实密钥。
+
