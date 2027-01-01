@@ -91,10 +91,13 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("admin", policy => policy.RequireClaim("role", "admin"));
 });
 
-// 认证会话服务（M6c WP6.9a：新增登录/复核节流单例，进程内内存计数）
+// 认证会话服务（M6c WP6.9a：新增登录/复核节流单例，进程内内存计数；
+// M6c WP6.9b M-2：刷新节流按 userId 键控，节流窗口取 Issuer:RefreshMinIntervalSeconds）
 builder.Services.AddSingleton<OtpStore>();
 builder.Services.AddScoped<SessionValidator>();
-builder.Services.AddSingleton<RefreshThrottle>();
+builder.Services.AddSingleton(serviceProvider => new RefreshThrottle(
+    serviceProvider.GetRequiredService<TimeProvider>(),
+    TimeSpan.FromSeconds(Math.Max(1, serviceProvider.GetRequiredService<IOptions<IssuerOptions>>().Value.RefreshMinIntervalSeconds))));
 builder.Services.AddSingleton<LoginThrottle>();
 builder.Services.AddSingleton<ReverifyThrottle>();
 

@@ -138,6 +138,16 @@ public class IssueTests(IssueFixture fixture) : IClassFixture<IssueFixture>
         byte[] issuerSignedBytes = Convert.FromBase64String(payload.GetProperty("issuerSignedBytesBase64").GetString()!);
         byte[] issuerSignature = Convert.FromBase64String(payload.GetProperty("issuerSignatureBase64").GetString()!);
 
+        // M6c H-2 缓解：密钥下发要求 5 分钟内 OTP 身份复核（ExposeInResponse 取码）
+        HttpResponseMessage otpResponse = await PostWithTokenAsync(
+            client, "/api/v1/auth/otp", token, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, otpResponse.StatusCode);
+        JsonElement otpBody = JsonDocument.Parse(await otpResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
+        string otpCode = otpBody.GetProperty("code").GetString()!;
+        HttpResponseMessage reverify = await PostJsonWithTokenAsync(
+            client, "/api/v1/auth/reverify", token, new { method = "otp", value = otpCode }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, reverify.StatusCode);
+
         // 客户端侧密钥下发（Q9 临时方案）→ 补签完整码值
         HttpResponseMessage key = await PostJsonWithTokenAsync(
             client, "/api/v1/qrcode/key", token, new { }, TestContext.Current.CancellationToken);

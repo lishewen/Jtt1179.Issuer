@@ -27,6 +27,7 @@ public sealed class E2eFixture : IDisposable
         {
             ["Seed:AdminPhone"] = AdminPhone,
             ["Seed:AdminPassword"] = AdminPassword,
+            ["Otp:ExposeInResponse"] = "true", // M6c H-2：密钥下发前置 OTP 复核需取码（仅测试）
         });
 
         using IServiceScope scope = Host.Factory.Services.CreateScope();
@@ -88,6 +89,13 @@ public class E2eTests(E2eFixture fixture) : IClassFixture<E2eFixture>
         return await client.SendAsync(request, ct);
     }
 
+    private static async Task<HttpResponseMessage> PostWithTokenAsync(HttpClient client, string url, string token, CancellationToken ct)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, url);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return await client.SendAsync(request, ct);
+    }
+
     private static string? JwtPayloadClaim(string token, string claimName)
     {
         string[] parts = token.Split('.');
@@ -113,7 +121,15 @@ public class E2eTests(E2eFixture fixture) : IClassFixture<E2eFixture>
         string token1 = login1.GetProperty("token").GetString()!;
         Assert.Equal("admin", JwtPayloadClaim(token1, "role"));
 
-        // 2) 脱机密钥下发（首个密钥按需分配；Q9 临时方案 TLS 明文）
+        // 2) 脱机密钥下发（首个密钥按需分配；Q9 临时方案 TLS 明文；M6c H-2：先 OTP 复核再取 key）
+        HttpResponseMessage otpResponse = await PostWithTokenAsync(client, "/api/v1/auth/otp", token1, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, otpResponse.StatusCode);
+        JsonElement otpBody = JsonDocument.Parse(await otpResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
+        string otpCode = otpBody.GetProperty("code").GetString()!;
+        HttpResponseMessage reverify = await PostJsonWithTokenAsync(
+            client, "/api/v1/auth/reverify", token1, new { method = "otp", value = otpCode }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NoContent, reverify.StatusCode);
+
         HttpResponseMessage keyResponse = await PostJsonWithTokenAsync(
             client, "/api/v1/qrcode/key", token1, new { }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, keyResponse.StatusCode);

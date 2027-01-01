@@ -37,6 +37,9 @@ public sealed class IssuerOptions
 
     public int RefreshMinIntervalSeconds { get; set; } = 55;
 
+    /// <summary>私钥下发要求的身份复核时限（分钟；H-2 缓解，M6c WP6.9b，默认 5）。</summary>
+    public int KeyDeliveryVerifyMinutes { get; set; } = 5;
+
     /// <summary>单次消费金额上限（表 2 第 9 字段，单位"分"，Q6；Q18 已定可配，WP5.8）。</summary>
     public uint SingleTransactionLimit { get; set; } = 500;
 }

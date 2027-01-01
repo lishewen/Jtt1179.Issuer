@@ -30,23 +30,49 @@ public static class IssueEndpoints
         IOptions<IssuerOptions> issuerOptions, RefreshThrottle throttle,
         TimeProvider clock, CancellationToken ct)
     {
-        bool offline = request.Mode switch
+        // M-3：mode 必须精确为 "online"/"offline"（区分大小写），非法输入返回 400 而非 500
+        bool? offline = request.Mode switch
         {
             "online" => false,
             "offline" => true,
-            _ => throw new InvalidOperationException("invalid-mode"),
+            _ => null,
         };
-
-        IssueContext context = await PrepareAsync(
-            principal, db, userKeys, protector, policy, issuerOptions.Value, throttle,
-            refreshRequest: false, clock, ct);
-        if (context.Rejection is not null)
+        if (offline is null)
         {
-            return context.Rejection;
+            return Results.Json(new { error = "invalid-mode" }, statusCode: StatusCodes.Status400BadRequest);
         }
 
-        (object response, byte[] auditBytes, long createdAtUtc, int validSeconds) = Issue(
-            context.Issuer!, context.IssueRequest!, context.UserPrivateKey32!, offline, issuerOptions.Value, clock);
+        IssueContext context;
+        try
+        {
+            context = await PrepareAsync(
+                principal, db, userKeys, protector, policy, issuerOptions.Value, throttle,
+                refreshRequest: false, clock, ct);
+            if (context.Rejection is not null)
+            {
+                return context.Rejection;
+            }
+        }
+        catch (Exception ex) when (ex is QrCodeException or FormatException or CryptographicException)
+        {
+            // M-3：库内档案/密钥数据异常等可预期异常 → 400 invalid-request（其余由全局处理器兜底）
+            return Results.Json(new { error = "invalid-request" }, statusCode: StatusCodes.Status400BadRequest);
+        }
+
+        object response;
+        byte[] auditBytes;
+        long createdAtUtc;
+        int validSeconds;
+        try
+        {
+            (response, auditBytes, createdAtUtc, validSeconds) = Issue(
+                context.Issuer!, context.IssueRequest!, context.UserPrivateKey32!, offline.Value, issuerOptions.Value, clock);
+        }
+        catch (Exception ex) when (ex is QrCodeException or FormatException or CryptographicException)
+        {
+            return Results.Json(new { error = "invalid-request" }, statusCode: StatusCodes.Status400BadRequest);
+        }
+
         await RecordSuccessAsync(context, db, request.Mode, createdAtUtc, validSeconds, auditBytes, throttle, ct);
 
         return Results.Ok(response);
@@ -74,17 +100,72 @@ public static class IssueEndpoints
         return Results.Ok(response);
     }
 
-    /// <summary>脱机密钥下发（Q9 临时方案：TLS 下明文返回；生产必须走安全通道，见 OPEN-QUESTIONS）。</summary>
+    /// <summary>
+    /// 脱机密钥下发（Q9/Q17 临时方案，H-2 缓解 M6c WP6.9b）：要求最近 Issuer:KeyDeliveryVerifyMinutes
+    /// （默认 5）分钟内完成身份复核，且每个密钥仅首次调用交付（user_keys.DeliveredAt），重复调用 409。
+    /// 生产必须走安全通道并由客户端存入安全区域（11.2），长期建议端侧生成私钥永不出端。
+    /// </summary>
     private static async Task<IResult> KeyAsync(
         ClaimsPrincipal principal, IssuerDbContext db, UserKeyService userKeys,
-        KeyProtector protector, TimeProvider clock, CancellationToken ct)
+        KeyProtector protector, IOptions<IssuerOptions> issuerOptions, TimeProvider clock, CancellationToken ct)
     {
-        (User user, UserKey key, byte[] _) = await EnsureUserKeyAsync(principal, db, userKeys, clock, ct);
-        _ = user;
-        byte[] privateKey = protector.Unprotect(key.ProtectedPrivateKey);
+        if (!Guid.TryParse(principal.FindFirstValue("sub"), out Guid userId))
+        {
+            return Results.Json(new { error = "session-invalid" }, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        User? user = await db.Users.FindAsync([userId], ct);
+        if (user is null)
+        {
+            return Results.Json(new { error = "session-invalid" }, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        DateTimeOffset now = clock.GetUtcNow();
+        // H-2 缓解：私钥下发要求最近（默认 5 分钟）内完成身份复核（OTP 复核置 IdentityVerifiedAt）
+        int verifyMinutes = Math.Max(1, issuerOptions.Value.KeyDeliveryVerifyMinutes);
+        if (user.IdentityVerifiedAt is not { } verifiedAt || now - verifiedAt > TimeSpan.FromMinutes(verifyMinutes))
+        {
+            return Results.Json(new { error = "reverify-required" }, statusCode: StatusCodes.Status403Forbidden);
+        }
+
+        // 当前密钥（最新且未撤销）；无则分配（6.6.1），首次分配即视为已交付
+        List<UserKey> candidates = await db.UserKeys
+            .Where(k => k.UserId == user.Id && k.RevokedAt == null)
+            .ToListAsync(ct);
+        UserKey? current = candidates.Count == 0 ? null : candidates.MaxBy(k => k.CreatedAt);
+        if (current is null)
+        {
+            UserKeyMaterial material = userKeys.Allocate();
+            current = new UserKey
+            {
+                Id = Guid.NewGuid(),
+                UserId = user.Id,
+                PublicKey33 = material.Keys.PublicKeyCompressed33,
+                ProtectedPrivateKey = material.ProtectedPrivateKey,
+                CreatedAt = now,
+                DeliveredAt = now,
+            };
+            db.UserKeys.Add(current);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new
+            {
+                publicKeyBase64 = Convert.ToBase64String(current.PublicKey33),
+                privateKeyBase64 = Convert.ToBase64String(material.Keys.PrivateKey32),
+            });
+        }
+
+        // H-2 缓解：一次性交付——已交付过的密钥不再重复下发
+        if (current.DeliveredAt is not null)
+        {
+            return Results.Json(new { error = "key-already-delivered" }, statusCode: StatusCodes.Status409Conflict);
+        }
+
+        current.DeliveredAt = now;
+        await db.SaveChangesAsync(ct);
+        byte[] privateKey = protector.Unprotect(current.ProtectedPrivateKey);
         return Results.Ok(new
         {
-            publicKeyBase64 = Convert.ToBase64String(key.PublicKey33),
+            publicKeyBase64 = Convert.ToBase64String(current.PublicKey33),
             privateKeyBase64 = Convert.ToBase64String(privateKey),
         });
     }
@@ -99,10 +180,8 @@ public static class IssueEndpoints
         public QrCodeIssuer? Issuer { get; init; }
         public IssueRequest? IssueRequest { get; init; }
         public byte[]? UserPrivateKey32 { get; init; }
-        public Guid Jti { get; init; }
         public DateTimeOffset Now { get; init; }
         public User User { get; init; } = null!;
-        public UserKey Key { get; init; } = null!;
     }
 
     private static async Task<IssueContext> PrepareAsync(
@@ -111,7 +190,7 @@ public static class IssueEndpoints
         bool refreshRequest, TimeProvider clock, CancellationToken ct)
     {
         if (!Guid.TryParse(principal.FindFirstValue("sub"), out Guid userId)
-            || !Guid.TryParse(principal.FindFirstValue("jti"), out Guid jti))
+            || !Guid.TryParse(principal.FindFirstValue("jti"), out _))
         {
             return new IssueContext { Rejection = Results.Json(new { error = "session-invalid" }, statusCode: StatusCodes.Status401Unauthorized) };
         }
@@ -124,8 +203,8 @@ public static class IssueEndpoints
 
         DateTimeOffset now = clock.GetUtcNow();
 
-        // 9.5 e) 节流检查仅 refresh；apply 不查但成功同样登记
-        if (refreshRequest && throttle.TryGetLastOk(jti, out DateTimeOffset lastOk))
+        // 9.5 e) 节流检查仅 refresh；apply 不查但成功同样登记（M-2：按 userId 键控，重登录不重置）
+        if (refreshRequest && throttle.TryGetLastOk(user.Id.ToString(), out DateTimeOffset lastOk))
         {
             TimeSpan sinceLast = now - lastOk;
             if (sinceLast < TimeSpan.FromSeconds(options.RefreshMinIntervalSeconds))
@@ -136,16 +215,28 @@ public static class IssueEndpoints
                     Rejection = Results.Json(
                         new { error = "refresh-too-fast", retryAfterSeconds = retryAfter },
                         statusCode: StatusCodes.Status429TooManyRequests),
-                    Jti = jti,
-                    Now = now,
-                    User = user,
                 };
             }
         }
 
-        // 机构档案（单行 Id=1；M5b 管理 API 装入，缺失为配置错误 → 500）
-        IssuerProfileEntity? profileRow = await db.IssuerProfile.AsNoTracking().SingleOrDefaultAsync(p => p.Id == 1, ct)
-            ?? throw new InvalidOperationException("issuer_profile 未安装（需要 M5b 管理 API 装入）");
+        // 机构档案（单行 Id=1；M5b 管理 API 装入；M-3：缺失/缺证书返回 409 业务码而非 500）
+        IssuerProfileEntity? profileRow = await db.IssuerProfile.AsNoTracking().SingleOrDefaultAsync(p => p.Id == 1, ct);
+        if (profileRow is null)
+        {
+            return new IssueContext
+            {
+                Rejection = Results.Json(new { error = "no-profile" }, statusCode: StatusCodes.Status409Conflict),
+            };
+        }
+
+        if (profileRow.Certificate.Length == 0)
+        {
+            return new IssueContext
+            {
+                Rejection = Results.Json(new { error = "no-certificate" }, statusCode: StatusCodes.Status409Conflict),
+            };
+        }
+
         var issuerProfile = new IssuerProfile(
             profileRow.IssuerCode4,
             profileRow.PlatformNo4,
@@ -189,10 +280,6 @@ public static class IssueEndpoints
             return new IssueContext
             {
                 Rejection = Results.Json(new { error }, statusCode: statusCode),
-                Jti = jti,
-                Now = now,
-                User = user,
-                Key = keyRow.Key,
             };
         }
 
@@ -209,10 +296,8 @@ public static class IssueEndpoints
             Issuer = issuer,
             IssueRequest = issueRequest,
             UserPrivateKey32 = userPrivateKey32,
-            Jti = jti,
             Now = now,
             User = user,
-            Key = keyRow.Key,
         };
     }
 
@@ -275,21 +360,7 @@ public static class IssueEndpoints
             CodeHash = auditBytes,
         });
         await db.SaveChangesAsync(ct);
-        throttle.MarkOk(context.Jti);
-    }
-
-    private static async Task<(User User, UserKey Key, byte[] PrivateKey32)> EnsureUserKeyAsync(
-        ClaimsPrincipal principal, IssuerDbContext db, UserKeyService userKeys, TimeProvider clock, CancellationToken ct)
-    {
-        if (!Guid.TryParse(principal.FindFirstValue("sub"), out Guid userId))
-        {
-            throw new InvalidOperationException("session-invalid");
-        }
-
-        User? user = await db.Users.FindAsync([userId], ct)
-            ?? throw new InvalidOperationException("session-invalid");
-        UserKeyRow row = await EnsureUserKeyRowAsync(db, userKeys, user, clock.GetUtcNow(), ct);
-        return (user, row.Key, row.PrivateKey32);
+        throttle.MarkOk(context.User.Id.ToString());
     }
 
     private static async Task<UserKeyRow> EnsureUserKeyRowAsync(

@@ -64,6 +64,9 @@ public sealed class UserKey
 
     public DateTimeOffset CreatedAt { get; set; }
 
+    /// <summary>私钥一次性交付时刻（H-2 缓解，M6c WP6.9b）；null = 尚未经 /qrcode/key 交付。</summary>
+    public DateTimeOffset? DeliveredAt { get; set; }
+
     public DateTimeOffset? RevokedAt { get; set; }
 }
 
