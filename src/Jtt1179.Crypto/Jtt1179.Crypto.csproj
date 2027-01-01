@@ -3,6 +3,10 @@
   <!-- BouncyCastle 封装：SM2/SM3/SM4、证书签发与验证、密钥保护。依赖 Core。 -->
 
   <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Jtt1179.Core\Jtt1179.Core.csproj" />
   </ItemGroup>
 
