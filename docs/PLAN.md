@@ -1,6 +1,6 @@
 # JT/T 1179—2018 交通一卡通二维码发码平台 自研计划
 
-版本：v1.0（2027-01-01）　目标运行时：C# / .NET 11（本机 SDK 11.0.101）　仓库根：本目录（可整体搬迁）
+版本：v1.1（2027-01-01）　目标运行时：C# / .NET 11（本机 SDK 11.0.101）　仓库根：/Volumes/SSD/Source/Jtt1179.Issuer（git 管理；GitHub 私有仓库，禁止公开）
 
 ## 0. 阅读指南
 
@@ -41,6 +41,13 @@
 | 附录 B TLV 与扫码信息示例 | L1113–L1139 |
 | 8.2 清分结算文件接口（后期里程碑） | L418–L845 |
 
+另一份原文 spec/JT978.2—2023.txt（JT/T 978.2—2023 城市公共交通 IC 卡技术规范 第 2 部分，155 页；本项目只用于用户账户类型取值）：
+
+| 内容 | 行号 |
+|---|---|
+| 表 A.1 发卡机构特殊数据元 DF11（第 20 字节卡种类型） | L1715–L1750 |
+| 前言：2015 版 → 2023 版卡种类型改动 | L58–L66 |
+
 ## 1. 目标与范围
 
 ### 1.1 要做什么
@@ -67,6 +74,7 @@
 - 支付安全（9.5 L919–L927）：联机授权分钟级时效可调、单设备登录、连续生码限次超出需验证身份、换设备验证身份、二维码每分钟自动更新。
 - 用户密钥（6.6.1 L336–L344）：由支付账户系统分配独立公私钥对；存放平台必须密文存储；存放客户端必须保证客户端与存储安全。
 - 纠错能力 ≥ 7%（L989）→ 纠错等级 L 即满足，默认用 M。
+- 用户账户类型（字段 8）取值来自 JT/T 978.2 表 A.1 发卡机构特殊数据元 DF11 第 20 字节。1179 引用的 2015 版已停用，按 2023 版实现（spec/JT978.2-2023.txt L1726–L1735）：0x01 普通卡、0x02 学生卡、0x03 老人卡、0x04 爱心卡（2015 版为测试卡）、0x05 军人卡、0x96 巡检卡、0x97–0xC8 规范保留、其他为发卡机构自定义（自定义时互通卡种应为 0x0000）。
 
 ## 3. 复用 vs 自研
 
@@ -180,7 +188,7 @@ public sealed class QrCodeData                                     // 表 2，17
     public byte[] UserAccountNo { get; init; }               // 5：10B
     public byte[] IssuerCode { get; init; }                  // 6：4B
     public byte[] PlatformNo { get; init; }                  // 7：4B
-    public byte UserAccountType { get; init; }               // 8：1B
+    public byte UserAccountType { get; init; }               // 8：1B，取值见 UserAccountTypes
     public uint SingleTransactionLimit { get; init; }        // 9：3B，大端
     public byte[] UserPublicKey { get; init; }               // 10：33B 压缩
     public uint AuthorizationExpiryUtc { get; init; }        // 11：4B，UTC 秒
@@ -203,6 +211,13 @@ public static class QrCodeCodec
     public static bool TryDecode(ReadOnlySpan<byte> bytes, out QrCodeData data, out QrCodeError error);
 }
 public sealed class QrCodeException : Exception { public QrCodeError Error { get; } }
+
+public static class UserAccountTypes                          // JT/T 978.2—2023 表 A.1 DF11 第 20 字节
+{
+    public const byte Ordinary = 0x01, Student = 0x02, Elderly = 0x03, Love = 0x04, Soldier = 0x05, Inspection = 0x96;
+    public static bool IsReserved(byte value);                // 0x97–0xC8 规范保留，发码时不应使用
+    public static string Describe(byte value);                // 中文名；自定义返回 "Custom(0xNN)"
+}
 
 // ===== Jtt1179.Crypto =====
 namespace Jtt1179.Crypto;
@@ -321,7 +336,7 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 | WP | 目标 | 产出 / 验收 |
 |---|---|---|
 | WP0.1 脚手架 | 按 §4 建 sln、7 个 src 项目、6 个测试项目、Directory.Build.props、Directory.Packages.props（§3 的包，中央版本） | `dotnet build` 0 警告；`dotnet test` 绿（空测试）；每个项目有一个占位类 |
-| WP0.2 规格固化 | docs/SPEC-QRCODE.md：把表 2、表 3、表 17、表 18、6.3.2、9.5 逐字转成 Markdown（全角→半角，不改语义），附偏移量表（字段序号→起始偏移→长度） | 每个字段一行；偏移量合计与 §2 一致（329B 固定 + N）；主会话逐行对照原文 L376–L414、L855–L905 |
+| WP0.2 规格固化 | docs/SPEC-QRCODE.md：把表 2、表 3、表 17、表 18、6.3.2、9.5 逐字转成 Markdown（全角→半角，不改语义），附偏移量表（字段序号→起始偏移→长度）；另附 JT/T 978.2—2023 DF11 第 20 字节卡种类型表（spec/JT978.2-2023.txt L1715–L1750） | 每个字段一行；偏移量合计与 §2 一致（329B 固定 + N）；主会话逐行对照原文 L376–L414、L855–L905、978.2 L1726–L1735 |
 | WP0.3 向量约定 | docs/VECTOR-FORMAT.md + vectors/README.md：JSON 结构（name、keys、input、output hex、source、date）；命名 `vectors/{milestone}-{case}.json` | 模板文件 1 个；格式说明含 hex/base64 规则（hex 小写无分隔，字节序大端） |
 | WP0.4 问题清单初稿 | docs/OPEN-QUESTIONS.md 写入 §8 全部条目 | 文件存在，编号 Q1…Q11 |
 
@@ -394,7 +409,7 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 ~~~
 任务链：M{n}（{名称}）。严格按 PLAN.md §5 M{n} 表格逐个 WP 完成，顺序不得调换。
 已定设计：PLAN.md §3 §4 §4.1（公共 API 不得改动；需要改就是设计问题，停下报告）。
-输入：spec/JTT1179-2018.txt 指定行段（用 read 工具 offset/limit 读取；全角字符；只读）。
+输入：spec/JTT1179-2018.txt 指定行段（用 read 工具 offset/limit 读取；全角字符；只读）；WP0.2 另需 spec/JT978.2-2023.txt L1715–L1750。所有路径相对仓库根 /Volumes/SSD/Source/Jtt1179.Issuer。
 允许修改：src/Jtt1179.{X}/**、tests/Jtt1179.{X}.Tests/**、vectors/**、docs/OPEN-QUESTIONS.md（只追加）。
 允许命令：dotnet build、dotnet test、git status/diff/add/commit（不 push）。
 禁止：新增 NuGet 包；修改 Directory.*.props；修改其他项目；改动 spec/；写死任何密钥到 src/。
@@ -409,11 +424,11 @@ lightContext: true（简报自包含）。
 
 | 编号 | 问题 | 当前假设 | 影响 |
 |---|---|---|---|
-| Q1 | SM2 签名的用户 ID 值，标准未写 | GB/T 32918 默认 "1234567812345678"，可配置 | 与中心/受理端互通 |
-| Q2 | 多字节整数（长度、上限、时间戳）的字节序 | 大端 | 全部编解码 |
+| Q1 | SM2 签名的用户 ID 值，标准未写 | **已定（用户 2027-01-01）**：默认 GB/T 32918 "1234567812345678"，做成可配置项 | 与中心/受理端互通；入网前向证书管理中心确认 |
+| Q2 | 多字节整数（长度、上限、时间戳）的字节序 | **已定（用户 2027-01-01）**：大端 | 全部编解码 |
 | Q3 | 表 3"签名的数据格式 十六进制 '15'"是单字节 0x15 还是 ASCII "15" | 单字节 0x15（65 = 1 + 64） | 签名字段 |
 | Q4 | 表 2 "发卡机构代码"（清分结算机构分配）与表 18 "发卡机构标识"（证书管理中心下发）是否同值 | 同值 | 白名单匹配 |
-| Q5 | 用户账户类型取值（引用 JT/T 978.2—2015 表 A.1 第 20 字节，未获得该标准） | 先按 byte 透传，建枚举占位 | 字段 8 |
+| Q5 | 用户账户类型取值 | **已解决（2027-01-01）**：JT/T 978.2—2015 已停用，按 JT/T 978.2—2023 表 A.1 DF11 第 20 字节实现（取值见 §2）；0x04 在 2015 版为测试卡、2023 版为爱心卡，0x96 为巡检卡 | 字段 8；与中心/受理端互通前确认对方按哪版解释 |
 | Q6 | 单次消费金额上限的单位 | 分 | 字段 9 |
 | Q7 | 纠错等级 | L 已满足 ≥7%，默认 M | QR 图 |
 | Q8 | 中心 CA 公钥证书的下发格式与公钥索引对应（6.4 只有流程） | 管理员手工录入中心公钥 + 索引 | 验码注册表 |
