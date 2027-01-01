@@ -44,6 +44,26 @@ public sealed class QrCodeIssuer(IssuerProfile profile)
         return new IssuedQrCode(bytes, data, options.Now.AddSeconds(options.ValidSeconds));
     }
 
+    /// <summary>
+    /// 脱机发码：平台不持有用户私钥，产出第 1、3～15 字段的 OfflinePayload（6.3.1 b)3)）。
+    /// 请求必须携带 33B 压缩用户公钥；仅计算发卡机构授权签名，生成时间与用户签名由客户端补齐。
+    /// </summary>
+    public OfflinePayload IssueOffline(IssueRequest request, IssueOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (request.UserPublicKey33 is not { } userPublicKey)
+        {
+            throw new ArgumentException(
+                "脱机发码要求 request.UserPublicKey33 非空（平台不持有用户私钥，无法推导 33B 压缩公钥）", nameof(request));
+        }
+
+        QrCodeData unsigned = BuildData(request, options, userPublicKey, PlaceholderSignature(), PlaceholderSignature());
+        Sm2Signature issuerSignature = SignIssuer(unsigned);
+        return new OfflinePayload(Version, unsigned.IssuerSignedBytes().ToArray(), issuerSignature.Raw.ToArray());
+    }
+
     /// <summary>按表 2 组装码数据；字段非法在 Encode 时抛 QrCodeException。</summary>
     private QrCodeData BuildData(
         IssueRequest request, IssueOptions options, byte[] userPublicKey,
