@@ -15,6 +15,9 @@ using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// L-3：关闭 Kestrel Server 响应头，不暴露技术栈
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
 // 配置节绑定（appsettings.json + 环境变量覆盖）
 builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection("Database"));
 builder.Services.Configure<JwtOptions>(builder.Configuration.GetSection("Jwt"));
@@ -131,6 +134,32 @@ builder.Services.AddSingleton(serviceProvider =>
 
 var app = builder.Build();
 
+// ── 中间件 ──
+// L-2/L-3 全局异常兜底：未处理异常记日志（含 traceId）→ 返回 500 空体，不向客户端泄露堆栈与内部路径
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next(context);
+    }
+    catch (Exception exception)
+    {
+        ILogger exceptionLogger = context.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("Jtt1179.Host.UnhandledException");
+        exceptionLogger.LogError(
+            exception,
+            "未处理异常 traceId={TraceId} method={Method} path={Path}",
+            context.TraceIdentifier,
+            context.Request.Method,
+            context.Request.Path);
+        if (!context.Response.HasStarted)
+        {
+            context.Response.Clear();
+            context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        }
+    }
+});
+
 // ── 启动校验（EF 设计期工具在 Build 处截获 host，不会执行到这里）──
 // 主密钥解析（WP5.8）：env JTT1179_MASTER_KEY > Keys:MasterKeyFile > Keys:MasterKey；全部为空抛 InvalidOperationException
 KeysOptions keysOptions = app.Services.GetRequiredService<IOptions<KeysOptions>>().Value;
@@ -182,7 +211,6 @@ await using (var scope = app.Services.CreateAsyncScope())
     }
 }
 
-// ── 中间件 ──
 app.UseAuthentication();
 
 // 会话复核：已认证请求的 jti 必须对应存在、未撤销且未过期的 LoginSession（9.5 b) 单终端即时下线）
