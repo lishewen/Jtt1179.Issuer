@@ -501,67 +501,9 @@ ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 
 
 ## 自检结果（WP6.6e）
 
-- 一次性 python3 检查（/tmp/jtt1179-doccheck.py，不入库）：四份文档中 **15 个 /api/v1/... 路径**逐一 grep src/Jtt1179.Host（MapGroup/MapPost/MapPut/MapGet 字面量）全部存在；**13 个错误字符串**（session-invalid/invalid-credentials/reverify-failed/identity-verification-required/refresh-too-fast/account-frozen/account-closed/risk-level/invalid-request/certificate-invalid/issuer-mismatch/certificate-expired/already-exists/no-profile）字面量全部存在于 Host 或其发码策略来源 Jtt1179.Issuer（risk-level 经 PolicyDecision.Reason 透传为 error 字段）；DEPLOYMENT 的 Section:Property 配置键逐一核对 GetSection 与 Options 属性。**缺失项 = 0**（self-check OK: 0 missing）。
-- JSON 示例合法性：四份文档全部 JSON 示例经 python3 json.loads 校验通过（CLIENT-INTEGRATION 两处伪 JSON 速记在提交前已改为表格文字）。
-- 标识符核对方式：每个文档写完后 grep src/（-e 处理 -- 前缀参数）确认命令行参数（keys rotate/provider/connection/old-master/new-master、qr png/filter/latency）、响应字段（qrBase64/createdAtUtc/expiresAt/publicKeyBase64/privateKeyBase64/issuerSignedBytesBase64/issuerSignatureBase64/validSeconds/authorizationExpiryUtc/expiresIn/retryAfterSeconds）、结果码与 Detail 短码（12 个结果码、decode:* 8 种、ok/replay 等）真实存在；无编造功能（未写内置 TLS、未写管理 UI、未写用户注册 API）。
+## WP6.5 复测结论（kali agent，2027-01-01）
 
-## 如实写明的未实现/未实测项
-
-- **Postgres 未实测**：DEPLOYMENT §4 明确开发/测试/冒烟均在 SQLite 上，Postgres（UseNpgsql）上线前需在目标版本演练。
-- **在线主密钥轮换未实现**：OPERATIONS §1 按停机步骤写，无管理 API 路径。
-- **防重放/节流/OTP 单实例内存态**：ACCEPTOR §2 明确生产/多实例需自实现 IReplayStore 共享存储（SECURITY-COMPLIANCE 9.4 b 缺口）；OPERATIONS/DEPLOYMENT 同步标注。
-- **Q17 明文下发私钥**：CLIENT §2.1 与 DEPLOYMENT §7 均写明临时方案性质与生产要求（TLS + 端侧安全存储）。
-- **无用户注册 API**：DEPLOYMENT §5 第 12 步如实写"用户由 Seed 或直接写库/后续扩展"。
-- **配置热更新未启用**：OPERATIONS §4 注明 Issuer:* 改动需重启（IOptions 快照），呼应 9.5 a) "动态调整"= 配置变更生效。
-
-## 偏离项
-
-1. **性能基准复跑命令**：简报写 `--job short`；代码入口（tests/Jtt1179.Benchmarks/Program.cs）仅拦截 `--latency`，其余参数经 BenchmarkSwitcher 透传，固定配置为代码级 3 预热 5 迭代 + InProcessEmit。OPERATIONS 按 REVIEW M6a 记录的实际命令写 `--filter '*'` 与 `--latency`，并注明 BDN 参数（如 --job）透传语义。
-2. **脱机响应无 createdAtUtc 字段**：apply(offline) 响应只含 payload/validSeconds/authorizationExpiryUtc；CLIENT 示例按实际代码与 E2eTests 语义写"第 16 字段生成时间 = 客户端当前时钟"，未虚构平台下发字段。
-3. **keys rotate 输出示例**：OPERATIONS 用具体数值 {"rotated":3,...}（简报要求 JSON 合法）；rotated=3 与 RotationTests 行数一致，connection 原样回显已作安全提示。
-
-
-# M6c 渗透测试修复小结（WP6.5 整改）
-
-日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M6c）。
-
-提交链：WP6.9a（2bae8b6）→ WP6.9b（1c76b88）→ WP6.9c（ab3a71d）→ WP6.9d（33d9ae6）→ WP6.9e（本节），每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。依据 docs/PENTEST-REPORT.md（kali 节点黑盒+灰盒渗透测试，2027-01-01）逐项整改。
-
-## 发现 → 处理 → 对应测试
-
-| 编号 | 处理 | 落地 | 对应测试 |
-|---|---|---|---|
-| H-1（部署泄露全部密钥） | **部署整改（不改代码）**：密钥注入方式写入 docs/DEPLOYMENT.md §5/§7 与 docs/OPERATIONS.md——systemd 用 EnvironmentFile=（0600）或 LoadCredential=，禁止 --setenv/ Environment= 明文；泄露事件需立即轮换 SigningKey/MASTER_KEY/管理员口令（OPERATIONS §1 keys rotate） | docs/DEPLOYMENT.md、docs/OPERATIONS.md | —（部署面，无代码测试） |
-| H-2（/qrcode/key 明文返回支付私钥，可重复读取） | **缓解**：要求 IdentityVerifiedAt 在最近 Issuer:KeyDeliveryVerifyMinutes（默认 5 分钟）内，否则 403 reverify-required；user_keys 加 DeliveredAt 列（迁移 AddKeyDeliveredAt）一次性交付，重复调用 409 key-already-delivered；响应字段不变；长期建议（端侧生成、永不出端）维持 OPEN-QUESTIONS Q17 | src/Jtt1179.Host/QrCode/IssueEndpoints.cs KeyAsync、Data/Entities.cs、Migrations/20270101051935_AddKeyDeliveredAt、appsettings.json | PentestRegressionTests.KeyDelivery_RequiresRecentReverify_AndDeliversOnce、KeyDelivery_VerifyWindowExpiry_Reblocks |
-| H-3（口令复核重置实名状态与连续生码计数） | **修复**：reverify method=password 成功只置 IdentityVerifiedAt=now，不再清零 ConsecutiveIssues；method=otp 成功置 IdentityVerifiedAt=now 且清零（9.5 c) "验证身份后放行"仅由 OTP 强因子满足）；新增 ReverifyThrottle（按 userId，连续失败 5 次锁 15 分钟 → 429 reverify-locked，成功清零，过期清理）；同时停用 IssuancePolicy 的 30 分钟 IdentityVerifiedRecently 豁免（见偏离 2） | src/Jtt1179.Host/Auth/AuthEndpoints.cs ReverifyAsync、Auth/ReverifyThrottle.cs、QrCode/IssueEndpoints.cs PrepareAsync | PentestRegressionTests.PasswordReverify_DoesNotReset_ConsecutiveLimitStillBlocks、OtpReverify_ResetsConsecutiveLimit_AllowsIssue、Reverify_FiveConsecutiveFailures_LocksThenUnlocks；AuthTests.Reverify_Password_Success_And_Failure（更新断言计数不变） |
-| H-4（OTP 无尝试限制且可离线推算） | **修复**：OtpStore 重写——6 位码由 RandomNumberGenerator 生成（100000–999999），与 JWT SigningKey 彻底解耦；记录 {code, expiresAt, attemptsLeft=5}，每次 POST /auth/otp 重新生成覆盖旧码；Verify 错误递减尝试次数、耗尽立即作废（需重新请求）；正确一次性消费；每次生成/校验顺带清理过期条目（L-3） | src/Jtt1179.Host/Auth/OtpStore.cs | PentestRegressionTests.Otp_FiveWrongAttempts_Invalidates_EvenCorrectCodeRejected（含重发码值不同断言）、Otp_HappyPath_RequestExposeReverify、OtpReverify_ResetsConsecutiveLimit_AllowsIssue；AuthTests.Reverify_Otp_Success_Then_Expired |
-| M-1（登录无锁定 + 时序枚举手机号） | **修复**：新增 LoginThrottle（按 phone，连续失败 5 次锁 15 分钟 → 429 login-locked，成功清零，过期清理；不存在的手机号同样计数）；手机号不存在时对固定哑哈希（PasswordHasher.DummyHash，pbkdf2-sha256$100000$16B$32B）执行一次等价 PBKDF2 再返回 401 invalid-credentials；冻结/关闭检查保持在密码校验之后 | src/Jtt1179.Host/Auth/LoginThrottle.cs、AuthEndpoints.cs LoginAsync、PasswordHasher.cs | PentestRegressionTests.Login_FiveFailures_Locks_CorrectPasswordAlsoBlocked、Login_UnknownPhone_SameError_WithEqualizedTiming；AuthTests.Login_Failure_Matrix |
-| M-2（refresh 节流按 jti，重登录绕过） | **修复**：RefreshThrottle 改按 userId（string）键控（重登录换 jti 不再绕过）；窗口 = Issuer:RefreshMinIntervalSeconds；超过窗口的条目随访问顺带清理 | src/Jtt1179.Host/Auth/RefreshThrottle.cs、Program.cs、QrCode/IssueEndpoints.cs | PentestRegressionTests.Refresh_ThrottlePersists_AcrossRelogin；IssueTests.Refresh_Throttled_UntilIntervalPassed |
-| M-3（非法输入/业务未就绪致 qrcode 端点 500） | **修复**：mode 必须精确为 "online"/"offline"（区分大小写），否则 400 invalid-mode（校验先于档案查询）；issuer_profile 缺失 → 409 no-profile；Certificate 空 → 409 no-certificate；发码路径可预期异常（QrCodeException/FormatException/CryptographicException）→ 400 invalid-request；其余异常由全局处理器兜底（L-2） | src/Jtt1179.Host/QrCode/IssueEndpoints.cs ApplyAsync/PrepareAsync | PentestRegressionTests.Apply_InvalidMode_Returns400、Apply_MissingProfileOrCertificate_Returns409 |
-| L-1（种子 GUID 大小写致账户 token 永久失效） | **接受（部署/种子脚本问题，代码不改）**：记 OPEN-QUESTIONS Q21；建户统一走应用层（Seed/后续开户系统）；如直接写库须用与 EF 一致的大写 GUID TEXT | docs/OPEN-QUESTIONS.md Q21 | — |
-| L-2（journal 堆栈泄露开发机路径） | **修复**：全局异常中间件捕获未处理异常 → 记日志（含 traceId）→ 返回 500 空体（不返回堆栈）；Host csproj Release DebugType=none + DebugSymbols=false（发布物无 PDB，命令可再显式 -p:DebugType=None）；Xunit 项目不受影响 | src/Jtt1179.Host/Program.cs、Jtt1179.Host.csproj | PentestRegressionTests.UnhandledException_Returns500_WithEmptyBody |
-| L-3（内存无界增长 + Server 头暴露技术栈） | **修复**：OtpStore/RefreshThrottle/LoginThrottle/ReverifyThrottle 均带过期清理（各自 WP 内实现）；Kestrel AddServerHeader=false | src/Jtt1179.Host/Auth/*.cs、Program.cs | PentestRegressionTests.Response_NoServerHeader；节流清理行为由各锁定/窗口用例间接覆盖 |
-
-## 测试统计
-
-- 新增 tests/Jtt1179.Host.IntegrationTests/PentestRegressionTests.cs 14 用例（简报 1)–12) 逐条对应，另补 OTP 重发覆盖旧码、key 复核窗口到期重锁两项）；更新 AuthTests.Reverify_Password_Success_And_Failure（口令复核不清零）、IssueTests.ConsecutiveLimit_RequiresIdentityVerification_ThenReverifyAllows（改 OTP 复核）、IssueTests.ApplyOffline_CompletesAndVerifies 与 E2eTests（/qrcode/key 前先 OTP 复核）、E2eFixture（ExposeInResponse=true）。
-- 全量 dotnet test：**237 通过 / 0 失败 / 4 跳过**（4 个为 JTT1179_GENERATE_VECTORS=1 门控向量生成用例，与前链一致）；其中 Jtt1179.Host.IntegrationTests 40 用例全绿。
-- dotnet build（Debug 与 Release）均 0 警告 0 错误；Release 构建产物确认无 Jtt1179.Host.pdb。
-
-## 与简报描述的差异（偏离项）
-
-1. **简报测试 1)"第 6 次即使给正确码也 401"与复核节流（5 次失败即锁）冲突**：按简报 WP6.9a.2 的锁语义，5 次错误后第 6 次 reverify 落在锁内返回 429 reverify-locked；测试在推进 16 分钟越过锁后验证"正确码也 401"（OTP 已在尝试耗尽时作废），"重新请求的 OTP 与上次不同"照测。
-2. **IssuancePolicy 30 分钟 IdentityVerifiedRecently 豁免停用**（Host 侧恒传 false）：IdentityVerifiedAt 为口令/OTP 复核共用时刻，无法区分复核方式且简报未要求加列；保留豁免将使口令复核继续绕过限额（H-3 未真正修复）。限额恢复 = OTP 复核重置 ConsecutiveIssues（9.5 c) "超过限制需要验证用户身份合法性"由 OTP 动态码强因子满足）；窗口自然过期照旧清零。UserRiskState/IssuancePolicy 公共 API 未改。
-3. **OtpStore.Generate 保留 (userId, jti, hmacKey) 签名**（简报"接口签名不变"）：jti/hmacKey 不再参与 OTP 推导（H-4 解耦 SigningKey），注释已标注参数仅为兼容保留。
-4. **/qrcode/key 复核检查按 IdentityVerifiedAt 字面语义**：口令复核同样刷新 IdentityVerifiedAt（简报 WP6.9a.2 决定），故口令复核后 5 分钟内也可取 key；如需强因子-only 需新增"OTP 复核时刻"列，超出本链范围（未扩大范围）。
-5. **简报测试 12) "500 空体"触发方式**：大 body/坏 JSON 在 Kestrel 默认限制/模型绑定下本就不落 500，无法触发未处理异常；改用预置一条 ProtectedPrivateKey 密文损坏的 user_keys 行 → /qrcode/key Unprotect 抛 CryptographicException → 全局兜底 500 空体（同一断言目标：未处理异常路径 500 + 空响应体）。
-6. **既有测试联动更新**（上列），属修复行为变更的必要同步；未改 Core/Crypto/Issuer/Verifier 公共 API。
-
-## 安全红线自查
-
-- 新增哑哈希常量为不含任何真实口令的固定串（16B 盐 + 32B 串，仅耗时用途）；日志新增仅记录异常 + traceId + method/path，无敏感值。
-- OTP/复核/登录节流均为进程内内存计数（与既有单实例内存态约束一致，DEPLOYMENT §7 已注明多实例限制）。
-- /qrcode/key 仍为 Q9/Q17 临时方案（TLS 假设 + 端侧安全存储）；本链交付的限时复核 + 一次性交付为缓解措施，长期方案维持 Q17 待确认。
-- 仓库内无真实密钥；测试密钥均随机生成。
-
-
+- 原报告 8 项待修（H-2/H-3/H-4/M-1/M-2/M-3/L-2/L-3）复测 **8/8 已修复**（报告 docs/PENTEST-RETEST.md）；回归项（JWT alg=none/篡改 role/错签名、单终端下线、logout 复用、普通用户 403、无凭据 401）全部保持通过。
+- 新发现 2 低危 + 2 信息：N-1 限流/OTP/会话状态为进程内存态（重启清零、多副本不共享）；N-2 应用层无请求体大小上限（5MB JSON 被完整解析）；I-1 429 错误码口径 identity-verification-required 与原报告 consecutive-limit 语义等价；I-2 测试环境 Otp__ExposeInResponse=true 仅测试用（生产必须 false）。
+- H-1 部署整改：kali 上用 0600 EnvironmentFile 注入，unit 无明文；本地发布无 PDB；密钥已轮换。
+- 清理：kali 节点部署（/home/kali/jtt1179、/tmp/pentest1179）与本地临时凭据均已删除。
