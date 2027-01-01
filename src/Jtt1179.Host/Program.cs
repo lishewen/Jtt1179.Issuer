@@ -5,6 +5,8 @@ using Jtt1179.Host;
 using Jtt1179.Host.Auth;
 using Jtt1179.Host.Data;
 using Jtt1179.Issuer;
+using Jtt1179.Verifier;
+using Jtt1179.Host.QrCode;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -89,6 +91,35 @@ builder.Services.AddAuthorization(options =>
 // 认证会话服务
 builder.Services.AddSingleton<OtpStore>();
 builder.Services.AddScoped<SessionValidator>();
+builder.Services.AddSingleton<RefreshThrottle>();
+
+// 发码核心（WP5.3）：策略/用户密钥服务/验码器（注册表与防重放单例，白名单每次请求查库）
+builder.Services.AddSingleton<CertificateAuthorityRegistry>();
+builder.Services.AddSingleton(serviceProvider =>
+    new InMemoryReplayStore(serviceProvider.GetRequiredService<TimeProvider>()));
+builder.Services.AddScoped<DbInteroperableInstitutions>();
+builder.Services.AddScoped(serviceProvider =>
+{
+    IssuerOptions issuerOptions = serviceProvider.GetRequiredService<IOptions<IssuerOptions>>().Value;
+    return new QrCodeVerifier(
+        serviceProvider.GetRequiredService<CertificateAuthorityRegistry>(),
+        serviceProvider.GetRequiredService<DbInteroperableInstitutions>(),
+        serviceProvider.GetRequiredService<InMemoryReplayStore>(),
+        serviceProvider.GetRequiredService<TimeProvider>(),
+        clockSkew: TimeSpan.Zero,
+        sm2UserId: issuerOptions.Sm2UserId);
+});
+builder.Services.AddSingleton(serviceProvider =>
+{
+    IssuerOptions issuerOptions = serviceProvider.GetRequiredService<IOptions<IssuerOptions>>().Value;
+    return new IssuancePolicy(new IssuancePolicyOptions(
+        issuerOptions.MaxConsecutiveIssues,
+        TimeSpan.FromSeconds(issuerOptions.IssueWindowSeconds),
+        (ushort)issuerOptions.ValidSeconds,
+        issuerOptions.MaxRiskLevel));
+});
+builder.Services.AddSingleton(serviceProvider =>
+    new UserKeyService(serviceProvider.GetRequiredService<KeyProtector>()));
 
 var app = builder.Build();
 
@@ -156,6 +187,7 @@ app.UseAuthorization();
 // ── 端点 ──
 var api = app.MapGroup("/api/v1");
 api.MapAuthEndpoints();
+api.MapIssueEndpoints();
 
 app.MapGet("/", () => "Jtt1179.Host");
 
