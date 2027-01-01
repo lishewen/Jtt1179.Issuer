@@ -6,6 +6,7 @@ using Jtt1179.Host.Auth;
 using Jtt1179.Host.Data;
 using Jtt1179.Issuer;
 using Jtt1179.Verifier;
+using Jtt1179.Host.Admin;
 using Jtt1179.Host.QrCode;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
@@ -187,6 +188,7 @@ app.UseAuthorization();
 // ── 端点 ──
 var api = app.MapGroup("/api/v1");
 api.MapAuthEndpoints();
+api.MapAdminEndpoints();
 api.MapIssueEndpoints();
 
 app.MapGet("/", () => "Jtt1179.Host");
