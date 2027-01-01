@@ -283,3 +283,72 @@ tests/Jtt1179.QrCode.Tests 的 PngToLuminance：SkiaSharp SKBitmap.Decode(PNG) �
 
 - Jtt1179.Issuer.Tests：43 用例全绿（WP4.1 发码 7 + WP4.2 脱机 4 + WP4.3 策略/密钥 10 + WP4.4 闭环 20（随机 1000 组 1 + 篡改理论 18 + 脱机闭环 2 + 向量回归 1，其中生成用例按门控跳过）+ 门控生成 1）。
 - 全量 dotnet test：193 通过 / 0 失败 / 4 跳过（M1 Q14 Skip + 三个 JTT1179_GENERATE_VECTORS=1 门控生成用例）。
+
+# M5a 平台宿主小结
+
+日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M5a）。
+
+提交链：WP5.1 → WP5.2 → WP5.3 → WP5.6 → WP5.7，每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+
+## 改动范围
+
+- src/Jtt1179.Host：Data/（Entities、IssuerDbContext、KeysOptions 等配置类）、PasswordHasher、Auth/（JwtTokenIssuer、OtpStore、SessionValidator、RefreshThrottle、AuthEndpoints）、QrCode/IssueEndpoints、DbInteroperableInstitutions、Program.cs（DI/中间件/种子/路由）、appsettings.json（占位符）、Migrations/（EF Initial）、csproj（EF Sqlite/Npgsql/Design/JwtBearer 包引用）。
+- tests/Jtt1179.Host.IntegrationTests：HostTestDb（SQLite 内存）、TestHost + FakeTimeProvider（WAF 基建）、DataModelTests、AuthTests、IssueTests、E2eTests；csproj 加 Mvc.Testing/EF Sqlite 与显式 ProjectReference。
+- Directory.Packages.props：新增 Design/Mvc.Testing/Bcl.Cryptography 版本 + CentralPackageTransitivePinningEnabled（见偏离 1）。
+- .config/dotnet-tools.json：dotnet-ef 11.0.1 本地工具清单。
+
+## 端点表（MapGroup("/api/v1")）
+
+| 端点 | 方法 | 认证 | 成功 | 失败 |
+|---|---|---|---|---|
+| /auth/login | POST | 无 | 200 {token, expiresAt, userId, accountNo16} | 401 invalid-credentials；400 invalid-request；403 account-frozen/account-closed |
+| /auth/logout | POST | Bearer | 204 | 401 |
+| /auth/otp | POST | Bearer | 200 {expiresIn:300}(+code 仅 ExposeInResponse) | 401 |
+| /auth/reverify | POST | Bearer | 204（IdentityVerifiedAt=now、ConsecutiveIssues=0） | 401 reverify-failed |
+| /me | GET | Bearer | 200 {userId, accountNo16, status, identityVerifiedAt, consecutiveIssues} | 401 session-invalid |
+| /qrcode/apply | POST | Bearer | 200 online {qrBase64, createdAtUtc, expiresAt} / offline {payload{version, issuerSignedBytesBase64, issuerSignatureBase64}, validSeconds, authorizationExpiryUtc} | 429 identity-verification-required；403 {reason}；401 |
+| /qrcode/refresh | POST | Bearer | 200（同 apply online） | 429 refresh-too-fast + retryAfterSeconds |
+| /qrcode/key | POST | Bearer | 200 {publicKeyBase64, privateKeyBase64}（Q9 临时方案） | 401 |
+
+- 认证中间件：UseAuthentication 后的自定义中间件，每个已认证请求经 scoped SessionValidator 校验 jti 会话（存在/未撤销/未过期，9.5 b) 即时下线）。
+- JWT：HS256，MapInboundClaims=false（claim 名保持 sub/jti/device/role），ClockSkew 10s，ValidAlgorithms 限 HS256；role=admin 由登录时 Phone == Seed:AdminPhone 赋予。
+
+## 配置项（appsettings.json 占位符 + 环境变量覆盖）
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| Database:Provider / ConnectionString | Sqlite / 文件库 | Sqlite 或 Postgres（UseNpgsql） |
+| Jwt:SigningKey / Issuer / Audience / LifetimeMinutes | 空 / jtt1179-issuer / jtt1179-client / 120 | SigningKey base64 ≥32B；为空启动抛 InvalidOperationException |
+| Issuer:Sm2UserId / ValidSeconds / AuthorizationLifetimeMinutes / MaxConsecutiveIssues / IssueWindowSeconds / MaxRiskLevel / RefreshMinIntervalSeconds | null / 60 / 1440 / 10 / 60 / 2 / 55 | 发码策略与联机授权 |
+| Keys:MasterKey | 空 | base64 16B；为空启动抛 InvalidOperationException；KeyProtector SM4-GCM |
+| Seed:AdminPhone / AdminPassword | 空 | 库为空时创建 admin（role 按 Phone 比对） |
+| Otp:ExposeInResponse | false | 仅测试回显 OTP |
+
+- 启动校验放在 builder.Build() 之后（EF 设计期工具在 Build 处截获，不受影响）。
+
+## 迁移状态（WP5.1 验收 3)
+
+- dotnet new tool-manifest + dotnet tool install --local dotnet-ef（11.0.1）；dotnet ef migrations add Initial 成功；dotnet ef database update 于 SQLite 建齐 7 表（users/user_keys/issued_codes/login_sessions/issuer_profile/institution_whitelist/ca_keys）+ __EFMigrationsHistory。迁移文件随 WP5.1 提交。
+- 表名小写蛇形；byte[] 列 HasMaxLength+IsFixedLength；DateTimeOffset 统一 UTC（SQLite 内存测试要求 OFFSET 列不做 ORDER BY，见偏离 6）。
+
+## 测试统计
+
+- Jtt1179.Host.IntegrationTests：16 用例全绿（WP5.1 数据模型 3 + 占位 1 + WP5.2 认证 5 + WP5.3 发码 6 + WP5.6 端到端 1）。
+- 全量 dotnet test：212 通过 / 0 失败 / 4 跳过（M1 Q14 Skip + 三个 JTT1179_GENERATE_VECTORS=1 门控生成用例，与前链一致）。
+- 每链验收均已跑：登录/双端下线/logout/复核成功失败/OTP 过期、apply online→Verifier Ok、offline→Complete→Ok、连续 3 次超限 429→reverify→200、refresh 节流 55s、冻结 403、未登录 401、审计行数=成功发码数、端到端（seed admin→验 Ok→Replay→联机 Ok→旧 token 401）。
+
+## 与简报描述的差异（偏离项）
+
+1. **Directory.Packages.props 开启 CentralPackageTransitivePinningEnabled + 固定 Microsoft.Bcl.Cryptography 11.0.1**：简报允许"仅新增版本"；还原期 NU1903 报传递依赖 10.0.2 有高危漏洞（GHSA-jhxf-6qff-p2jg / CVE-2026-128145，修复版 10.0.16/11.0.1），且 Tools csproj 不在本链可改范围。传递固定是唯一不动其他 csproj 的全仓库修复路径（CMP 对传递依赖无 PackageVersion 条目不生效）。属"仅新增版本"之外的最小必要属性新增。
+2. **QrCodeVerifier 注册为 scoped（简报写单例）**：DbInteroperableInstitutions 按简报签名持 IssuerDbContext（scoped）；单例验码器将捕获长命 DbContext（非线程安全，且 Development 环境默认 scope 校验会拒启）。CertificateAuthorityRegistry 与 InMemoryReplayStore 仍为单例——防重放与注册表语义与简报一致；白名单保持"每次请求查库最新"。
+3. **JWT 生命周期校验时钟为库内真实时钟**：IdentityModel.Tokens 8.19.2 的 TokenValidationParameters 无 TimeProvider 注入口（仅实验性 ValidationParameters 有），与"所有时间用 TimeProvider"存在偏差；测试用 FakeTimeProvider 起始后移 1 小时 + LifetimeMinutes=1440 规避（notBefore 恒在过去）。生产运行全部为真实时钟，无实际影响；已记 OPEN-QUESTIONS Q19。
+4. **AccountNo16 定长校验在实体 setter 前置**：SQLite/Postgres 不强制 VARCHAR 长度，EF 层 IsFixedLength 不产生客户端校验；长度≠16 抛 ArgumentException（简报验收"长度 17 抛异常"的实现路径）。
+5. **offline 审计 CodeHash = SHA-256(IssuerSignedBytes)**：脱机完整码值由客户端补签后才存在，平台侧可哈希的最稳定对象是载体（联机 = 完整码值哈希）。
+6. **refresh 节流对 apply 成功同样登记**：9.5 e) "距上次成功发码"按任意成功发码计；refresh 请求检查、apply/refresh 成功都更新 lastOkAt。
+7. **单次消费金额上限（表 2 第 9 字段）宿主内固定 500 分**：简报未定义该值配置项（Q6 单位另见）；已记 OPEN-QUESTIONS Q18。
+8. **TestHost 构建顺序**：WAF 下 Program.Main 在 host 构建期执行到种子逻辑，TestHost 先用独立 DbContext EnsureCreated 建表再触发 host 构建，否则 Seed 查询缺表。
+
+## 安全红线自查
+
+- 日志/响应无私钥、码值、口令明文：登录口令仅进 PasswordHasher；私钥仅在 Unprotect 后内存中出现；日志配置未输出请求体。
+- /qrcode/key 明文下发为简报 Q9 临时方案，生产要求记 OPEN-QUESTIONS Q17。
