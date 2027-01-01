@@ -464,3 +464,21 @@ ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 
 - 命令示例：`openssl pkeyutl -verify -pubin -keyform DER -inkey pub.der -rawin -digest sm3 -pkeyopt distid:1234567812345678 -sigfile sig.der -in data.bin`；distid 与向量签名用户 ID 一致（Sm2.DefaultUserId = 1234567812345678），全部一次通过，无 distid 分歧，无需记 OPEN-QUESTIONS。
 - 结果：**openssl cross-check OK: 11/11**（退出码 0）。失败路径另以篡改副本验证：FAIL 行 + openssl 输出细节 + `openssl cross-check FAILED: 10/11` + 退出码 1。
 - BTool 解析器核对：环境无 BTool，**未做**（需人工 BTool 核对 1 组码值字段，见 WP6.5 收尾标注）。
+
+### WP6.4 安全条款对照表
+
+- 新建 docs/SECURITY-COMPLIANCE.md：逐条对照 9.3（a–d）、9.4（a–d）、9.5（a–f）、9.6（a–b）、11.x（11.1 a–j、11.2、11.3、11.4、11.5、11.6、11.7、11.8、11.9、11.10.1、11.10.2、11.11 a–c），共 **39 条**。
+- 编号依据原文：简报写 9.5(a–e)/9.6(a–d)，spec 原文实际 9.5 为 a)–f) 六项、9.6 为 a)–b) 两项，按简报"按原文子条编号"执行全条列出（文档编号说明中注明）。
+- 统计：**满足 11 / 部分满足 16 / 不适用 12**（9.3：0/4/0；9.4：4/0/0；9.5：4/1/1；9.6：2/0/0；11.x：1/11/11）。
+- 每条给出条款摘要、结论、满足方式（源码文件:行 / 测试名 / 计划中的外部措施）、备注；部分满足写明缺什么；文末汇总三类缺口（部署 TLS 传输面、客户端侧、防重放多实例共享存储）。
+- 落地路径全部经 grep 核实（AuthEndpoints/SessionValidator/IssuancePolicy/IssueEndpoints/KeyProtector/MasterKeyResolver/InMemoryReplayStore/OtpStore/PasswordHasher/Entities/IssuerDbContext 等文件:行，AuthTests/IssueTests/QrCodeVerifierTests/InMemoryReplayStoreTests/RotationTests/AdminTests/E2eTests 等测试名），无编造。
+
+### WP6.5 M6a 收尾小结
+
+- 提交链：WP6.1（9a20b5d）→ WP6.2（2f70a52）→ WP6.3（9c3eeea）→ WP6.4（4a9e39b），每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+- 全量门禁（本链复跑两次）：build 0 警告 0 错误；test **223 通过 / 0 失败 / 4 跳过**（4 个均为 JTT1179_GENERATE_VECTORS=1 门控的向量生成用例，与前链一致）。
+- 性能（WP6.2，Apple M4，.NET 11.0.1）：IssueOnline Mean 2.218ms / VerifyOk Mean 3.227ms；端到端时延 p50=4.354ms、p95=4.819ms（< 50ms 阈值，退出码 0）。
+- OpenSSL 交叉验签（WP6.3）：**11/11 通过**（m1×3、m2×6、m4×2），distid = Sm2.DefaultUserId 一次通过，无分歧；失败路径以篡改副本验证退出码 1。
+- **BTool 解析器核对：未做**——环境无 BTool（简报预设），需人工用 BTool（https://www.btool.cn/parse-transport-qrcode）核对 1 组码值字段（建议用 vectors/m2-qr-min.json 的 qr_bytes_hex，不得上传生产密钥/码值）；结果请人工补充到本节。
+- OPEN-QUESTIONS：本链（WP6.3/6.4/6.5）无新增（未遇标准歧义或停止条件，Q 编号未推进到 Q21）。既有相关项：Q9/Q17（客户端私钥安全存储与下发通道）、Q16（版本取值）、Q19（JWT 时钟）——均已在条款对照表备注引用。
+- 偏离项（WP6.3/6.4/6.5）：① SPKI 算法前缀实测 26 字节（简报预估"约 23 字节"），方法一致（BIT STRING 内容前缀拼 04||x||y）；② m4 公钥推导以纯 Python 曲线数量乘实现并与证书/记录公钥比对自检；③ 验签脚本临时目录显式固定 /tmp（tempfile 默认 TMPDIR 指向仓库 .openclaw/tmp，不符合简报要求，已改）；④ 负例路径补充验证（简报仅要求成功路径）。
