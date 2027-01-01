@@ -9,6 +9,8 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="ZXing.Net.Bindings.SkiaSharp" />
+    <PackageReference Include="SkiaSharp" />
     <ProjectReference Include="..\..\src\Jtt1179.QrCode\Jtt1179.QrCode.csproj" />
   </ItemGroup>
 
