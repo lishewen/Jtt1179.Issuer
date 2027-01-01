@@ -34,6 +34,13 @@ public sealed class TestHost : IDisposable
             ["Jwt:LifetimeMinutes"] = "1440",
         };
 
+        // host 构建（Program 种子逻辑在构建期查询 users 表）之前先建表
+        var bootstrapOptions = new DbContextOptionsBuilder<IssuerDbContext>().UseSqlite(Connection).Options;
+        using (var bootstrap = new IssuerDbContext(bootstrapOptions))
+        {
+            bootstrap.Database.EnsureCreated();
+        }
+
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(builder =>
         {
             builder.UseEnvironment("Testing");
@@ -48,7 +55,6 @@ public sealed class TestHost : IDisposable
 
         Scope = Factory.Services.CreateScope();
         ScopeDbContext = Scope.ServiceProvider.GetRequiredService<IssuerDbContext>();
-        ScopeDbContext.Database.EnsureCreated();
     }
 
     public SqliteConnection Connection { get; } = new("DataSource=:memory:");
