@@ -1,6 +1,6 @@
 # JT/T 1179—2018 交通一卡通二维码发码平台 自研计划
 
-版本：v1.1（2027-01-01）　目标运行时：C# / .NET 11（本机 SDK 11.0.101）　仓库根：/Volumes/SSD/Source/Jtt1179.Issuer（git 管理；GitHub 私有仓库，禁止公开）
+版本：v1.2（2027-01-01）　目标运行时：C# / .NET 11（本机 SDK 11.0.101）　仓库根：/Volumes/SSD/Source/Jtt1179.Issuer（git 管理；GitHub 私有仓库，禁止公开）
 
 ## 0. 阅读指南
 
