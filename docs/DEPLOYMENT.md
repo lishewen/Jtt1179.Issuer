@@ -97,7 +97,7 @@ Provider 按 OrdinalIgnoreCase 比较等于 "Postgres" 时走 Npgsql，其余一
 宿主**不自动建表**（Program.cs 无 Migrate/EnsureCreated），首次启动前先应用迁移：
 
 ~~~bash
-cd /Volumes/SSD/Source/Jtt1179.Issuer   # 或部署检出根
+cd <仓库检出目录>   # 或部署检出根
 dotnet tool restore                     # 安装 dotnet-ef 11.0.1（本地工具清单）
 export Database__Provider=Postgres      # 或保持 Sqlite
 export Database__ConnectionString='<连接串>'
