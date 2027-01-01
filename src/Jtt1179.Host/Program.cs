@@ -40,11 +40,13 @@ builder.Services.AddDbContext<IssuerDbContext>((serviceProvider, options) =>
 // 时间统一走 TimeProvider（测试替换为 FakeTimeProvider）
 builder.Services.AddSingleton(TimeProvider.System);
 
-// 主密钥保护的密钥服务（启动校验见 Build 之后）
+// 主密钥保护的密钥服务（启动校验见 Build 之后）：来源 = env JTT1179_MASTER_KEY > Keys:MasterKeyFile > Keys:MasterKey（WP5.8）
 builder.Services.AddSingleton(serviceProvider =>
 {
+    IConfiguration configuration = serviceProvider.GetRequiredService<IConfiguration>();
     KeysOptions keys = serviceProvider.GetRequiredService<IOptions<KeysOptions>>().Value;
-    return new KeyProtector(Convert.FromBase64String(keys.MasterKey));
+    ILogger resolverLogger = serviceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("Jtt1179.MasterKey");
+    return new KeyProtector(Convert.FromBase64String(MasterKeyResolver.Resolve(configuration, keys, resolverLogger)));
 });
 
 // JWT 签发与认证（WP5.2）：HS256，验证 Issuer/Audience/Lifetime，ClockSkew 10s，仅接受 HS256
@@ -125,10 +127,23 @@ builder.Services.AddSingleton(serviceProvider =>
 var app = builder.Build();
 
 // ── 启动校验（EF 设计期工具在 Build 处截获 host，不会执行到这里）──
+// 主密钥解析（WP5.8）：env JTT1179_MASTER_KEY > Keys:MasterKeyFile > Keys:MasterKey；全部为空抛 InvalidOperationException
 KeysOptions keysOptions = app.Services.GetRequiredService<IOptions<KeysOptions>>().Value;
-if (string.IsNullOrWhiteSpace(keysOptions.MasterKey))
+string resolvedMasterKey = MasterKeyResolver.Resolve(builder.Configuration, keysOptions);
+byte[] masterKeyBytes;
+try
 {
-    throw new InvalidOperationException("Keys:MasterKey 未配置：需要 base64 编码的 16 字节主密钥");
+    masterKeyBytes = Convert.FromBase64String(resolvedMasterKey);
+}
+catch (FormatException ex)
+{
+    throw new InvalidOperationException("主密钥不是合法 base64（来源顺序：JTT1179_MASTER_KEY > Keys:MasterKeyFile > Keys:MasterKey）", ex);
+}
+
+if (masterKeyBytes.Length != 16)
+{
+    throw new InvalidOperationException(
+        "主密钥未配置或不足 16 字节（需要 base64 编码的 16 字节；来源顺序：JTT1179_MASTER_KEY > Keys:MasterKeyFile > Keys:MasterKey）");
 }
 
 if (builder.Configuration.GetSection("Jwt").Get<JwtOptions>() is { SigningKey.Length: > 0 } jwtStartup && DecodeBase64OrPlaceholder(jwtStartup.SigningKey).Length < 32)

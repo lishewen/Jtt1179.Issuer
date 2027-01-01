@@ -36,12 +36,18 @@ public sealed class IssuerOptions
     public int MaxRiskLevel { get; set; } = 2;
 
     public int RefreshMinIntervalSeconds { get; set; } = 55;
+
+    /// <summary>单次消费金额上限（表 2 第 9 字段，单位"分"，Q6；Q18 已定可配，WP5.8）。</summary>
+    public uint SingleTransactionLimit { get; set; } = 500;
 }
 
 /// <summary>"Keys" 配置节：主密钥（base64 16 字节，KeyProtector SM4-GCM）。</summary>
 public sealed class KeysOptions
 {
     public string MasterKey { get; set; } = "";
+
+    /// <summary>主密钥文件（内容 base64 16 字节）；解析顺序见 MasterKeyResolver（WP5.8）。</summary>
+    public string? MasterKeyFile { get; set; }
 }
 
 /// <summary>"Seed" 配置节：库为空时创建 admin 用户（可空）。</summary>

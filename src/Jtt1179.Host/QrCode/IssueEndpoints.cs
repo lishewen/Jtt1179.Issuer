@@ -16,9 +16,6 @@ public sealed record ApplyRequest(string Mode);
 /// <summary>发码端点（WP5.3，6.3.1 / 9.5 a)c)e)）：apply / refresh / 脱机密钥下发。</summary>
 public static class IssueEndpoints
 {
-    /// <summary>单次消费金额上限（表 2 第 9 字段，单位"分"，OPEN-QUESTIONS Q6）：宿主内固定值，简报未定义可配项。</summary>
-    internal const uint SingleTransactionLimit = 500;
-
     public static RouteGroupBuilder MapIssueEndpoints(this RouteGroupBuilder group)
     {
         group.MapPost("/qrcode/apply", ApplyAsync).RequireAuthorization();
@@ -201,7 +198,7 @@ public static class IssueEndpoints
             user.AccountNo16,
             user.UserAccountNo10,
             user.AccountType,
-            SingleTransactionLimit,
+            options.SingleTransactionLimit, // 表 2 第 9 字段，Issuer:SingleTransactionLimit（WP5.8，Q18 已定）
             UserPublicKey33: keyRow.Key.PublicKey33,
             IssuerCustomData: null);
 
