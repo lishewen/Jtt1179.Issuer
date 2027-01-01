@@ -1,0 +1,24 @@
+# build output
+bin/
+obj/
+out/
+publish/
+*.binlog
+# IDE
+.vs/
+.idea/
+*.user/
+*.suo
+*.user
+# test / benchmarks
+TestResults/
+BenchmarkDotNet.Artifacts/
+coverage/
+# OS
+.DS_Store
+Thumbs.db
+# local secrets (never commit)
+appsettings.*.Local.json
+*.pfx
+*.key
+secrets/
