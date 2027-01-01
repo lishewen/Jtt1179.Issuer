@@ -1,0 +1,143 @@
+{
+  "name": "m3-verify-matrix",
+  "source": "M3 验码矩阵（WP3.2）：base=m2-qr-min/mid/max 或 random；patch 为对基向量码值的按偏移异或补丁（offset = 码内绝对偏移，见 docs/SPEC-QRCODE.md §2）；clock 为 FakeTimeProvider UTC Unix 秒，skew_seconds 缺省 0；random 用例为固定 332B 常量（byte[0]=0x80，其余 byte[i]=(i*7+11)&0xFF，解码失败于 BadDataLength）以便回归",
+  "created": "2027-01-01",
+  "cases": [
+    {
+      "name": "ok-min",
+      "base": "m2-qr-min",
+      "clock": 1735689630,
+      "skew_seconds": 0,
+      "expected_result": "Ok",
+      "expected_detail": "ok"
+    },
+    {
+      "name": "ok-mid",
+      "base": "m2-qr-mid",
+      "clock": 1735689630,
+      "skew_seconds": 0,
+      "expected_result": "Ok",
+      "expected_detail": "ok"
+    },
+    {
+      "name": "ok-max",
+      "base": "m2-qr-max",
+      "clock": 1735689630,
+      "skew_seconds": 0,
+      "expected_result": "Ok",
+      "expected_detail": "ok"
+    },
+    {
+      "name": "malformed-random-332b",
+      "base": "random",
+      "bytes_hex": "80121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d141b222930373e454c535a61686f767d848b9299a0a7aeb5bcc3cad1d8dfe6edf4fb020910171e252c333a41484f565d646b727980878e959ca3aab1b8bfc6cdd4dbe2e9f0f7fe050c131a21282f363d444b525960676e757c838a91989fa6adb4bbc2c9d0d7dee5ecf3fa01080f161d242b323940474e555c636a71787f868d949ba2a9b0b7bec5ccd3dae1e8eff6fd040b121920272e353c434a51585f666d747b828990979ea5acb3bac1c8cfd6dde4ebf2f900070e151c232a31383f464d545b626970777e858c939aa1a8afb6bdc4cbd2d9e0e7eef5fc030a1118",
+      "expected_result": "Malformed",
+      "expected_detail": "decode:BadDataLength"
+    },
+    {
+      "name": "bad-version",
+      "base": "m2-qr-min",
+      "patch": [
+        {
+          "offset": 0,
+          "xor_hex": "ff"
+        }
+      ],
+      "clock": 1735689630,
+      "expected_result": "BadVersion",
+      "expected_detail": "decode:BadVersion"
+    },
+    {
+      "name": "cert-ca-index-missing",
+      "base": "m2-qr-min",
+      "patch": [
+        {
+          "offset": 8,
+          "xor_hex": "03"
+        }
+      ],
+      "clock": 1735689630,
+      "expected_result": "CertificateInvalid",
+      "expected_detail": "ca-index-missing"
+    },
+    {
+      "name": "cert-ca-signature-invalid",
+      "base": "m2-qr-min",
+      "patch": [
+        {
+          "offset": 10,
+          "xor_hex": "01"
+        }
+      ],
+      "clock": 1735689630,
+      "expected_result": "CertificateInvalid",
+      "expected_detail": "ca-signature-invalid"
+    },
+    {
+      "name": "issuer-signature-invalid",
+      "base": "m2-qr-min",
+      "patch": [
+        {
+          "offset": 120,
+          "xor_hex": "01"
+        }
+      ],
+      "clock": 1735689630,
+      "expected_result": "IssuerSignatureInvalid",
+      "expected_detail": "issuer-signature-invalid"
+    },
+    {
+      "name": "user-signature-invalid",
+      "base": "m2-qr-min",
+      "patch": [
+        {
+          "offset": 263,
+          "xor_hex": "01"
+        }
+      ],
+      "clock": 1735689630,
+      "expected_result": "UserSignatureInvalid",
+      "expected_detail": "user-signature-invalid"
+    },
+    {
+      "name": "certificate-expired",
+      "base": "m2-qr-min",
+      "clock": 4102444800,
+      "skew_seconds": 0,
+      "expected_result": "CertificateExpired",
+      "expected_detail": "certificate-expired"
+    },
+    {
+      "name": "authorization-expired",
+      "base": "m2-qr-min",
+      "clock": 1735693201,
+      "skew_seconds": 0,
+      "expected_result": "AuthorizationExpired",
+      "expected_detail": "authorization-expired"
+    },
+    {
+      "name": "qr-expired",
+      "base": "m2-qr-min",
+      "clock": 1735689661,
+      "skew_seconds": 0,
+      "expected_result": "QrExpired",
+      "expected_detail": "qr-expired"
+    },
+    {
+      "name": "not-yet-valid",
+      "base": "m2-qr-min",
+      "clock": 1735689599,
+      "skew_seconds": 0,
+      "expected_result": "NotYetValid",
+      "expected_detail": "not-yet-valid"
+    },
+    {
+      "name": "skew-ok",
+      "base": "m2-qr-min",
+      "clock": 1735689690,
+      "skew_seconds": 60,
+      "expected_result": "Ok",
+      "expected_detail": "ok"
+    }
+  ]
+}
