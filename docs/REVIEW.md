@@ -89,3 +89,52 @@ SM2 语义正确性由 c) 双向交叉验证覆盖。
 - 最终全量：dotnet test 成功 86、失败 0、跳过 3（Q14 简报向量用例 + 两个 JTT1179_GENERATE_VECTORS=1 门控的向量生成用例）。
 - 偏离与问题：Q13（服务标识 01 01 00 00 待中心确认）、Q14（简报 SM3 64B 期望值与 GB/T 32905 示例二不符，测试保留简报值 Skip、另以标准值用例全绿）、Q15（GmSSL 附录 A 向量文件不可达，未做固定 k 复现）。
 - BouncyCastle API 差异见上文"附"节：SM2Signer 无 WithId（用 ParametersWithID）；PlainDsaEncoding 命名大小写。
+
+
+# M2 码结构与编解码小结
+
+日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M2）。
+
+提交链：WP2.2 → WP2.3 → WP2.4a → WP2.4b → WP2.5 → WP2.6，每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+
+## 改动范围
+
+- src/Jtt1179.Core：QrCodeData.cs、QrCodeCodec.cs（Encode/Decode/TryDecode + internal WriteFields 单一偏移来源）。
+- src/Jtt1179.QrCode：BinaryQrCode.cs（PNG/SVG/灰度渲染 + 灰度解码）。
+- tests：Core.Tests（QrCodeDataTests、QrCodeCodecTests、VectorJson）、QrCode.Tests（BinaryQrCodeTests、PngRoundtripTests、PngToLuminance、QrVectorLuminanceTests、TestQr）、Crypto.Tests（M2QrVectorTests、VectorJson.GetHex）。
+- Directory.Packages.props 仅新增 2 个包版本（见下）。
+
+## 向量清单（vectors/）
+
+| 文件 | 内容 | 断言方式 |
+|---|---|---|
+| m2-qr-decode-332b.json | python3 按 SPEC §2 偏移量表手工拼装 332B（签名为固定测试字节，首字节 0x15） | Decode 后 17 字段逐一等于记录；签名字段只断言长度 65 + 首字节 0x15；Encode(Decode(bytes)) 逐字节还原 |
+| m2-qr-min.json | 版本 0x80、无自定义域、332B；密钥复用 m1-sm2-crosscheck case1（用户）+ m1-cert-issue（证书/发卡机构） | 非签名字节逐一相等（跳过 [198+N,263+N) 与 [267+N,332+N)）；两段签名 Sm2.Verify（证书公钥验第 3～14，码内用户公钥验第 1～16）；issuer_signed_bytes 逐字节相等 |
+| m2-qr-mid.json | 版本 0x9A、自定义域 5B（0102030405）、337B | 同上 |
+| m2-qr-max.json | 版本 0xFF、自定义域 32B（00..1F）、364B | 同上 |
+
+生成命令：'JTT1179_GENERATE_VECTORS=1 dotnet test --filter GenerateQrVectors_WhenEnvSet'（Crypto.Tests 门控用例）；两级签名顺序 = 先对第 3～14 字段签发卡机构签名，再对含该签名的第 1～16 字段签用户签名。固定业务字段：支付账户号 1234567890123456、用户账户号 01..0A、发卡机构代码 = 证书 11010800、平台编号 21 22 23 24、账户类型 0x01、单次上限 500、授权过期 = 1735693200、有效时间 60、生成时间 1735689600。
+
+## QRCoder/ZXing 实际 API 与简报描述的差异（按实际 API 实现同等语义）
+
+- **QRCoder 1.10.0 没有 PayloadGenerator.Bytes**（XML 文档与程序集均无该类型，也无 BinaryEncoding/forceBinaryEncoding）：改用 'QRCodeGenerator.CreateQrCode(byte[], ECCLevel)' 字节重载——byte 模式、无 UTF-8 转换，与简报语义等同。
+- **ZXing.Net 0.16.11 没有 ByteLuminanceSource**：改用 'new RGBLuminanceSource(gray8, width, height, RGBLuminanceSource.BitmapFormat.Gray8)'——逐字节灰度，语义等同。
+- **ZXing.Net 0.16.11 decode(image) 无 hints 时对部分版本/掩码组合检测失败**（实测 332B 载荷 ECC L/v12 返回 null，Q/H/M 及其他 L 载荷均正常）；传含 PURE_BARCODE=false 键的 hints（语义与默认假设一致）后全部通过；TRY_HARDER=true 反而失败。TryDecodeLuminance 固定传该 hints，代码内有注释。
+- **QRCoder 1.10.0 的 QRCodeData.ModuleMatrix 为 List<BitArray>，且自带每侧 4 模块静区**：RenderLuminance 尺寸 = (ModuleMatrix.Count + 2×MarginModules) × PixelsPerModule，QRCoder 静区 + MarginModules 叠加只会扩大静区，不影响解码（实测）。
+- **C# 数组 range 切片在 Span 参数位上是复制语义**（'arr[i..]' 为 GetSubArray 拷贝，写穿失败）：Encode 追加用户签名一律用 'bytes.AsSpan(offset)'；Span 上的 [i..] 才是视图。
+
+## PNG 解码方式（WP2.4b）
+
+tests/Jtt1179.QrCode.Tests 的 PngToLuminance：SkiaSharp SKBitmap.Decode(PNG) → 逐像素 BT.601 (77R+150G+29B)>>8 → BinaryQrCode.TryDecodeLuminance(gray8, width, height)。三组载荷（332B/364B/340B 随机）PNG → 灰度 → 解码字节全部相等。
+
+## 新增包及版本（Directory.Packages.props，仅测试项目引用）
+
+- ZXing.Net.Bindings.SkiaSharp 0.16.25（依赖 ZXing.Net 0.16.11 —— 与现有核心版本完全一致，无降级）
+- SkiaSharp 4.159.0（绑定要求 ≥ 4.154.0；取最新稳定版；macOS arm64 nativeassets 随包还原）
+
+## M2 收尾备注
+
+- 全量：dotnet test 成功 137、失败 0、跳过 3（M1 Q14 Skip 用例 + 两个 JTT1179_GENERATE_VECTORS=1 门控生成用例：m1-cert 与 m2-qr）。
+- 每个错误码（TooShort/TooLong/BadVersion/BadDataLength/BadSignatureFormat/BadCertificateLength/BadCustomDataLength/BadFieldLength）至少一个负例；TryDecode 另有 200 组任意字节 fuzz（不抛异常）。
+- UserSignedBytes/Encode 要求 IssuerSignature 65B、Encode 额外要求 UserSignature 65B，IssuerSignedBytes 不要求签名已填——为 M4 脱机补签流程（先 3～14 后 1～16）保留。
+- 无新增 OPEN-QUESTIONS（未遇标准歧义/停止条件；库 API 差异如上，均为实现细节）。
