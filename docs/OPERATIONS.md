@@ -25,7 +25,7 @@
    ~~~
 
    成功输出一个 JSON 对象，例如 {"rotated": 3, "provider": "Sqlite", "connection": "/var/lib/jtt1179/jtt1179-issuer.db"}（rotated = 改写行数）；参数非法（非 base64、解码后非 16 字节、未知 provider、env:VAR 未设置）stderr 一行 + 退出码 1。注意 --connection 会原样回显在输出 JSON 中。
-5. **更新环境变量**：JTT1179_MASTER_KEY（或 Keys:MasterKeyFile 文件内容）改为新密钥。
+5. **更新环境变量**：JTT1179_MASTER_KEY（或 Keys:MasterKeyFile 文件内容）改为新密钥。**注入方式硬性要求（渗透 H-1 整改）**：systemd 用 EnvironmentFile=<0600 文件> 或 LoadCredential=，unit 文件 0600；禁止 --setenv / Environment= 明文注入（transient unit/进程 environ 本机可读 = 全部密钥泄露）。
 6. **起服务**。
 7. **抽查 Unprotect**：登录一个存量用户 → POST /api/v1/qrcode/apply（mode online）成功即代表 user_keys 密文可解；GET /api/v1/admin/status → POST /api/v1/admin/certificate-request 成功即代表机构私钥密文可解。
 
@@ -65,10 +65,14 @@
 | HTTP | error | 场景 | 处置 |
 |---|---|---|---|
 | 401 | session-invalid | 会话被另一设备登录顶下线（9.5 b)）/logout/过期；或 OTP/复核端点 claim 缺失 | 客户端重新登录；运维侧确认是否用户换设备 |
-| 401 | invalid-credentials | 登录口令错 | 用户侧重试；连续失败属业务风控范畴（本平台未做失败锁定） |
-| 401 | reverify-failed | 身份复核口令错或 OTP 错/过期（5 分钟有效、一次性） | 重新 POST /auth/otp 取新码后重试 |
-| 429 | identity-verification-required | 窗口内连续生码达 Issuer:MaxConsecutiveIssues 且 30 分钟内未复核 | 引导用户 /auth/reverify（otp/password）后重试，计数自动清零 |
-| 429 | refresh-too-fast（含 retryAfterSeconds） | /qrcode/refresh 距上次成功发码 < Issuer:RefreshMinIntervalSeconds（默认 55s） | 按 retryAfterSeconds 等待后重试 |
+| 401 | invalid-credentials | 登录口令错或手机号不存在（两者错误码/耗时一致，M6c M-1） | 用户侧重试；同号连续失败 5 次锁 15 分钟（见 429 login-locked） |
+| 401 | reverify-failed | 身份复核口令错或 OTP 错/过期/尝试耗尽（5 分钟有效、一次性、5 次错误即作废，M6c H-4） | 重新 POST /auth/otp 取新码后重试 |
+| 429 | identity-verification-required | 窗口内连续生码达 Issuer:MaxConsecutiveIssues（M6c：30 分钟豁免已停用，恢复仅由 OTP 复核重置计数） | 引导用户 /auth/reverify（otp 方式）后重试，计数自动清零 |
+| 429 | refresh-too-fast（含 retryAfterSeconds） | /qrcode/refresh 距该用户上次成功发码 < Issuer:RefreshMinIntervalSeconds（默认 55s；M6c M-2：按 userId 计，重登录不重置） | 按 retryAfterSeconds 等待后重试 |
+| 429 | login-locked（含 retryAfterSeconds） | 同手机号登录连续失败 5 次锁 15 分钟（M6c M-1）；锁定期内正确口令同样拒绝 | 按 retryAfterSeconds 等待；突增提示口令爆破，建议告警 |
+| 429 | reverify-locked（含 retryAfterSeconds） | 身份复核连续失败 5 次锁 15 分钟（M6c H-3/H-4） | 按 retryAfterSeconds 等待后重新请求 OTP；突增提示OTP/口令爆破 |
+| 403 | reverify-required | /qrcode/key 下发时无最近 Issuer:KeyDeliveryVerifyMinutes（默认 5 分钟）内身份复核（M6c H-2 缓解） | 引导用户先 OTP 复核再取 key |
+| 409 | key-already-delivered | /qrcode/key 对已交付过的密钥重复调用（user_keys.DeliveredAt 一次性交付，M6c H-2 缓解） | 客户端应自行持久化首次交付的私钥；确需重置走密钥轮换流程 |
 | 403 | account-frozen / account-closed | 登录或生码时账户状态 | 走业务流程解冻/告知 |
 | 403 | risk-level | 用户 RiskLevel > Issuer:MaxRiskLevel | 业务侧调低风控等级或调高上限 |
 | 400 | invalid-request | 参数缺失/长度或格式不符 | 客户端修正请求 |
@@ -76,8 +80,9 @@
 | 400 | issuer-mismatch | 证书发卡机构标识与档案 issuerCode4 不一致 | 证书与建档机构代码需一致 |
 | 400 | certificate-expired | 证书失效日期已过或无法按 MMYY 解析 | 申请未过期证书重装 |
 | 409 | already-exists | POST /admin/issuer-profile 已有档案 | 单行档案（Id=1），无需重建 |
-| 409 | no-profile | 无机构档案时调 certificate-request/certificate | 先建 issuer-profile |
-| 500 | — | 生码时 issuer_profile 未安装（InvalidOperationException） | 部署遗漏：按 docs/DEPLOYMENT.md §5 补管理链 |
+| 409 | no-profile | 无机构档案时调生码/certificate-request/certificate（M6c M-3：生码路径不再 500） | 先建 issuer-profile |
+| 409 | no-certificate | 机构档案存在但证书未安装时生码（M6c M-3） | 安装证书后恢复 |
+| 500 | —（空响应体） | 未处理异常（全局异常中间件兜底，M6c L-2；日志含 traceId） | 按 traceId 查 journal 定位；响应不落堆栈，Release 构建无 PDB（不泄露源码路径），响应无 Server 头 |
 
 ## 6. 监控建议
 

@@ -45,7 +45,7 @@
 |---|---|---|---|
 | a) 联机授权分钟级时效，时效可动态调整 | 满足 | Issuer:ValidSeconds=60 / AuthorizationLifetimeMinutes=1440 可配（src/Jtt1179.Host/appsettings.json；src/Jtt1179.Host/QrCode/IssueEndpoints.cs:224–225）；进码第 11/12 字段；验码按秒级时间戳判定（QrCodeVerifier AuthorizationExpired/QrExpired） | "动态调整"=改配置生效；运行时热调需管理接口，如需再加 |
 | b) 每用户仅单智能终端登录，新终端登录旧终端自动下线 | 满足 | src/Jtt1179.Host/Auth/AuthEndpoints.cs:58 登录撤销该用户全部未撤销会话；src/Jtt1179.Host/Auth/SessionValidator.cs:15 每请求校验 jti（存在/未撤销/未过期）→ 旧 token 即时 401；tests：AuthTests.Login_TwoDevices_OldTokenGets401、Logout_RevokesCurrentToken、E2eTests（DeviceKick） | — |
-| c) 按用户信用限制连续生码次数，超限需验证身份 | 满足 | src/Jtt1179.Issuer/IssuancePolicy.cs:51（超 MaxConsecutiveIssues 且未近期验证 → RequiresIdentityVerification）；src/Jtt1179.Host/QrCode/IssueEndpoints.cs:181–185 → 429 identity-verification-required；tests：IssueTests.ConsecutiveLimit_RequiresIdentityVerification_ThenReverifyAllows | 限次 Issuer:MaxConsecutiveIssues=10 可配，由发码平台控制，符合原文 |
+| c) 按用户信用限制连续生码次数，超限需验证身份 | 满足 | src/Jtt1179.Issuer/IssuancePolicy.cs:51（超 MaxConsecutiveIssues → RequiresIdentityVerification）；src/Jtt1179.Host/QrCode/IssueEndpoints.cs → 429 identity-verification-required；恢复仅由 OTP 身份复核重置连续计数（AuthEndpoints.ReverifyAsync，M6c H-3：口令复核不清零、30 分钟豁免停用）；tests：IssueTests.ConsecutiveLimit_RequiresIdentityVerification_ThenReverifyAllows、PentestRegressionTests.PasswordReverify_DoesNotReset_ConsecutiveLimitStillBlocks、OtpReverify_ResetsConsecutiveLimit_AllowsIssue | 限次 Issuer:MaxConsecutiveIssues=10 可配，由发码平台控制，符合原文；"验证身份合法性"= OTP 动态码强因子（M6c） |
 | d) 更换设备登录验证用户身份合法性 | 满足 | 登录本身即身份验证：口令 PBKDF2 校验（src/Jtt1179.Host/Auth/AuthEndpoints.cs:41 PasswordHasher.Verify）；新设备登录成功即撤销旧设备会话（AuthEndpoints.cs:58，9.5 b）；device claim 记录设备（src/Jtt1179.Host/Auth/JwtTokenIssuer.cs:37） | 原文未定义"更换设备"判定粒度；实现语义 = 任何新登录都需口令验证 + 单终端约束，覆盖"换设备必须验证身份" |
 | e) 二维码每分钟自动更新 | 部分满足 | 平台侧：ValidSeconds=60（码 60s 失效）+ POST /qrcode/refresh 节流（src/Jtt1179.Host/Auth/RefreshThrottle.cs:5、IssueEndpoints.cs:131–137 refresh-too-fast + retryAfterSeconds，Issuer:RefreshMinIntervalSeconds=55）；tests：IssueTests.Refresh_Throttled_UntilIntervalPassed | 缺：客户端"自动"每分钟拉取逻辑（客户端不在本仓库范围）；接口契约已就绪 |
 | f) 保证设备及系统安全 | 不适用 | 客户端智能终端/受理终端设备安全超出发码平台范围（PLAN §1.3 明确不做）；服务器加固属部署运维措施 | — |
@@ -55,7 +55,7 @@
 | 条款摘要 | 结论 | 满足方式 | 备注 |
 |---|---|---|---|
 | a) 用户提供验证信息（客户端密码或口令） | 满足 | 登录口令验证（src/Jtt1179.Host/Auth/AuthEndpoints.cs:41）；身份复核 /auth/reverify 支持 password 方式（AuthEndpoints.cs:135）；tests：AuthTests.Reverify_Password_Success_And_Failure、Login_Failure_Matrix | — |
-| b) 用户提供所持设备的验证信息（动态验证码、令牌） | 满足 | src/Jtt1179.Host/Auth/OtpStore.cs:28 HMAC-SHA256 6 位、5 分钟有效；POST /auth/otp + /auth/reverify（otp 方式）；tests：AuthTests.Reverify_Otp_Success_Then_Expired | — |
+| b) 用户提供所持设备的验证信息（动态验证码、令牌） | 满足 | src/Jtt1179.Host/Auth/OtpStore.cs：6 位码 CSPRNG 随机生成（M6c H-4：不再由 HMAC(SigningKey) 派生）、5 分钟有效、一次性消费、累计错误 5 次作废、每次请求覆盖旧码；POST /auth/otp + /auth/reverify（otp 方式）+ ReverifyThrottle 连续失败 5 次锁 15 分钟；tests：AuthTests.Reverify_Otp_Success_Then_Expired、PentestRegressionTests.Otp_FiveWrongAttempts_Invalidates_EvenCorrectCodeRejected | — |
 
 ## 11 智能终端客户端软件要求
 
@@ -67,7 +67,7 @@
 | 11.1 b) 限制初始密码，复杂度校验 | 部分满足 | 平台侧：口令仅 PBKDF2 存储，seed 口令走配置/环境变量（appsettings.json 占位符） | 缺：口令复杂度校验规则（属客户端/开户策略，服务端未做） |
 | 11.1 c) 登录会话、空闲超时自动终止 | 部分满足 | JWT LifetimeMinutes 可配（src/Jtt1179.Host/Auth/JwtTokenIssuer.cs:9、31）+ login_sessions 过期校验（SessionValidator.cs:15 ExpiresAt）+ /auth/logout 撤销（AuthTests.Logout_RevokesCurrentToken） | 缺：滑动过期（空闲续期），以固定有效期实现 |
 | 11.1 d) 应用与后台合法性检查、双向认证 | 部分满足 | 服务端验证客户端 JWT（Program.cs:68–84）；服务器身份由 TLS 证书校验保证（部署措施） | 缺：应用级双向报文签名 |
-| 11.1 e) 密钥证书失效后联网在线更新用户安全密钥 | 部分满足 | 平台侧：证书有效期判定（src/Jtt1179.Verifier/QrCodeVerifier.cs:66–68 CertificateExpired；AdminTests.Expired_Certificate_Rejected_With_Certificate_Expired）；POST /qrcode/key 重新分配密钥 | 缺：客户端自动检测与联网更新逻辑；/qrcode/key 明文下发为 OPEN-QUESTIONS Q17 临时方案 |
+| 11.1 e) 密钥证书失效后联网在线更新用户安全密钥 | 部分满足 | 平台侧：证书有效期判定（src/Jtt1179.Verifier/QrCodeVerifier.cs:66–68 CertificateExpired；AdminTests.Expired_Certificate_Rejected_With_Certificate_Expired）；POST /qrcode/key 分配密钥（M6c：限时复核 + user_keys.DeliveredAt 一次性交付） | 缺：客户端自动检测与联网更新逻辑；/qrcode/key 明文下发为 OPEN-QUESTIONS Q17 临时方案（已缓解：5 分钟复核窗口 + 一次性交付） |
 | 11.1 f) 应用程序源代码存储安全 | 不适用 | 开发流程管理要求；仓库为私有 git，PLAN 头部约束禁止公开 | — |
 | 11.1 g) 联机二维码敏感数据分散存储 | 不适用 | 客户端存储机制；平台侧对应保障：码值不落日志（scripts/log-hygiene-flow.py 运行级 0 命中） | — |
 | 11.1 h) 敏感数据与程序逻辑保护（混淆/加壳/加密） | 不适用 | 客户端发布措施 | — |
@@ -83,7 +83,7 @@
 | 11.9 运行安全性（木马防范/环境检测上报） | 不适用 | 客户端 | — |
 | 11.10.1 安全传输通道（公网经 SSL/TLS） | 部分满足 | 平台为 ASP.NET Core 宿主，生产部署经 TLS 终结（反向代理/网关，部署措施）；JWT Bearer 认证 | 代码内未强制 UseHttpsRedirection/HSTS（Kestrel 前置 TLS 终结场景）；部署配置按计划 WP6.6 文档落地 |
 | 11.10.2 报文关键要素数字签名（真实性/抗抵赖） | 部分满足 | 码值自带两级 SM2 签名（交易要素均在签名覆盖范围内）；API 请求以 JWT 认证 | 缺：客户端对 API 请求关键要素的应用级签名（可后续扩展） |
-| 11.11 a) 实名认证和支付认证机制 | 部分满足 | 支付认证：登录口令 + 身份复核（reverify，9.6 a/b 两方式）；tests：AuthTests、IssueTests 全链 | 实名认证（证件核验）属开户业务流程，外部系统 |
+| 11.11 a) 实名认证和支付认证机制 | 部分满足 | 支付认证：登录口令 + 身份复核（reverify，9.6 a/b 两方式；M6c H-3：风控解除仅 OTP 复核）；tests：AuthTests、IssueTests、PentestRegressionTests 全链 | 实名认证（证件核验）属开户业务流程，外部系统 |
 | 11.11 b) 完整开发过程管理 | 不适用 | 组织流程要求（本仓库以 git 提交链 + REVIEW 评审流程执行） | — |
 | 11.11 c) 软件文档管理 | 满足 | docs/：PLAN.md、SPEC-QRCODE.md、VECTOR-FORMAT.md、REVIEW.md、OPEN-QUESTIONS.md、SECURITY-COMPLIANCE.md、briefs/ | 用户类文档（部署/运维/接入）按计划 WP6.6 产出 |
 

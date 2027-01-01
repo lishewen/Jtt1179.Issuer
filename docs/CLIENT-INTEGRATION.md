@@ -66,14 +66,14 @@ HTTP 429。客户端轮询建议周期 ≥60s（例如每分钟整点刷新一�
 
 ### 1.4 身份复核（429 后恢复生码）
 
-窗口内连续生码达 Issuer:MaxConsecutiveIssues（默认 10）且 30 分钟内未复核身份 → 429 identity-verification-required。两种复核方式：
+窗口内连续生码达 Issuer:MaxConsecutiveIssues（默认 10）→ 429 identity-verification-required（M6c 起 30 分钟豁免已停用，恢复生码需身份复核）。两种复核方式：
 
 ~~~http
 POST /api/v1/auth/otp
 Authorization: Bearer <token>
 ~~~
 
-200：{"expiresIn": 300}（动态码 6 位、5 分钟有效、一次消费；经短信等渠道送达用户——发送通道在业务系统）。测试环境 Otp:ExposeInResponse=true 时响应含 "code" 字段，生产禁止开启。
+200：{"expiresIn": 300}（动态码 6 位、CSPRNG 随机生成、5 分钟有效、一次消费；每次请求都生成新码并作废旧码；同一码累计错误 5 次即作废，需重新请求——M6c H-4；经短信等渠道送达用户——发送通道在业务系统）。测试环境 Otp:ExposeInResponse=true 时响应含 "code" 字段，生产禁止开启。
 
 ~~~http
 POST /api/v1/auth/reverify
@@ -83,8 +83,8 @@ Content-Type: application/json
 {"method": "otp", "value": "123456"}
 ~~~
 
-- method = "otp"（动态码）或 "password"（登录口令）；成功 204，IdentityVerifiedAt 刷新、连续计数清零，之后 429 解除。
-- 失败：401 {"error":"reverify-failed"}。
+- method = "otp"（动态码）或 "password"（登录口令）；成功 204，IdentityVerifiedAt 刷新。**M6c 起（H-3）仅 otp 复核重置连续生码计数**——password 复核只刷新验证时刻，不解除生码限额；恢复生码请走 otp 复核。另：/qrcode/key 私钥下发要求最近 Issuer:KeyDeliveryVerifyMinutes（默认 5 分钟）内的身份复核。
+- 失败：401 {"error":"reverify-failed"}；连续失败 5 次锁 15 分钟 → 429 {"error":"reverify-locked","retryAfterSeconds":N}，期间复核请求一律 429（含正确口令）。
 
 ### 1.5 辅助端点
 
@@ -112,6 +112,8 @@ Authorization: Bearer <token>
 ~~~json
 {"publicKeyBase64": "<33B 压缩公钥 base64>", "privateKeyBase64": "<32B 私钥 base64>"}
 ~~~
+
+**M6c 约束（H-2 缓解）**：要求最近 Issuer:KeyDeliveryVerifyMinutes（默认 5 分钟）内完成身份复核，否则 403 {"error":"reverify-required"}；每个密钥**仅首次调用交付**（之后 409 {"error":"key-already-delivered"}），客户端必须在首次交付时即把私钥持久化进安全区域——重复调用拿不到私钥。
 
 > **安全警示（OPEN-QUESTIONS Q17）**：当前为明文下发临时方案（Q9）。生产环境必须 HTTPS 传输 + 客户端安全区域（Keystore/Keychain/SE）存储，不得落可读文件或日志；入网前平台侧需按 Q17 评估一次性加密信封/密钥协商方案。密钥由平台按需分配（首个密钥在首次 /qrcode/key 或生码时创建），无需客户端上传。
 
@@ -169,11 +171,15 @@ byte[] qrBytes = completed.Bytes;   // 完整码值 332–364B → 按字节模�
 | HTTP | error | 客户端动作 |
 |---|---|---|
 | 401 | session-invalid | 会话被顶下线/过期 → 静默重新登录或引导用户登录 |
-| 401 | invalid-credentials / reverify-failed | 提示口令/动态码错误 |
-| 429 | identity-verification-required | 走 1.4 复核流程后重试 |
+| 401 | invalid-credentials / reverify-failed | 提示口令/动态码错误（同号/同账号连续失败 5 次会触发 15 分钟锁定） |
+| 429 | identity-verification-required | 走 1.4 复核流程（otp 方式）后重试 |
 | 429 | refresh-too-fast | 按 retryAfterSeconds 退避 |
+| 429 | login-locked / reverify-locked | 按 retryAfterSeconds 退避，锁定期内正确口令/动态码也被拒 |
+| 403 | reverify-required | 先走 1.4 复核再调用 /qrcode/key |
+| 409 | key-already-delivered | 私钥已交付过，不再重复下发；客户端使用本地已保存私钥 |
+| 409 | no-profile / no-certificate | 平台侧机构档案/证书未就绪，联系平台运维 |
 | 403 | account-frozen / account-closed / risk-level | 停止生码，提示用户联系客服/业务处理 |
-| 400 | invalid-request | 修正请求（字段缺失/长度/格式） |
+| 400 | invalid-request / invalid-mode | 修正请求（字段缺失/长度/格式；mode 必须为 "online"/"offline" 精确小写） |
 
 ## 4. 结果码（受理端视角，客户端排障用）
 

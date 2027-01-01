@@ -54,6 +54,7 @@ Provider 按 OrdinalIgnoreCase 比较等于 "Postgres" 时走 Npgsql，其余一
 | Issuer:IssueWindowSeconds | 连续生码计数窗口（秒） | 否 | 60 | 60 |
 | Issuer:MaxRiskLevel | 风控等级上限，超出 403 risk-level | 否 | 2 | 2 |
 | Issuer:RefreshMinIntervalSeconds | 刷新节流最小间隔（秒，9.5 e)） | 否 | 55 | 55 |
+| Issuer:KeyDeliveryVerifyMinutes | /qrcode/key 私钥下发要求的身份复核时限（分钟，H-2 缓解，M6c） | 否 | 5 | 5 |
 | Issuer:SingleTransactionLimit | 单次消费金额上限（第 9 字段，单位"分"，Q18） | 否 | 500 | 500 |
 
 ### Keys（主密钥）
@@ -103,14 +104,14 @@ export Database__ConnectionString='<连接串>'
 dotnet ef database update --project src/Jtt1179.Host
 ~~~
 
-- 迁移：Migrations/20270101031547_Initial（7 表 users/user_keys/issued_codes/login_sessions/issuer_profile/institution_whitelist/ca_keys + __EFMigrationsHistory）。
+- 迁移：Migrations/20270101031547_Initial（7 表 users/user_keys/issued_codes/login_sessions/issuer_profile/institution_whitelist/ca_keys + __EFMigrationsHistory）、20270101051935_AddKeyDeliveredAt（user_keys.DeliveredAt 一次性交付标记，M6c WP6.9b）。
 - EnsureCreated 仅测试基建使用（tests/Jtt1179.Host.IntegrationTests 的 SQLite 内存库），生产不要用。
 - **Postgres 注意：本仓库开发/测试/冒烟均跑在 SQLite 上，Postgres 路径（UseNpgsql）未实测**——上线前请在目标 Postgres 版本上先跑 dotnet ef database update 与一次全链冒烟。
 
 ## 5. 首次上线流程（按顺序）
 
-1. **配主密钥**：`openssl rand -base64 16` → 环境变量 JTT1179_MASTER_KEY（或写入 0600 权限文件并配 Keys:MasterKeyFile）。
-2. **配 JWT**：`openssl rand -base64 48` → 环境变量 Jwt__SigningKey；按需调 Jwt__LifetimeMinutes。
+1. **配主密钥**：`openssl rand -base64 16` → 环境变量 JTT1179_MASTER_KEY（或写入 0600 权限文件并配 Keys:MasterKeyFile）。**注入方式（渗透 H-1 整改，硬性要求）**：systemd 部署用 EnvironmentFile=<0600 文件> 或 LoadCredential=，unit 文件本身 0600；**禁止 --setenv / Environment= 明文写密钥**（transient unit 与 /proc/<pid>/environ 对本机其他用户可读，等同泄露全部密钥）。已发生泄露的密钥必须立即轮换（docs/OPERATIONS.md §1）。
+2. **配 JWT**：`openssl rand -base64 48` → 环境变量 Jwt__SigningKey（注入方式同上）；按需调 Jwt__LifetimeMinutes。
 3. **建库**：`dotnet tool restore && dotnet ef database update --project src/Jtt1179.Host`。
 4. **起服务**：`dotnet run --project src/Jtt1179.Host`（或发布后运行）；反向代理 TLS 终结指向 Kestrel 口。
 5. **Seed 管理员**：启动前设 Seed__AdminPhone / Seed__AdminPassword（库为空时自动建）。
@@ -143,7 +144,8 @@ ca init / cert issue 的密钥是运行时随机生成的**开发/测试密钥**
 | 限制 | 位置 | 部署方措施 |
 |---|---|---|
 | 无内置 TLS | 代码无 UseHttpsRedirection/HSTS | 反向代理终结 HTTPS（9.3 a/b、11.10.1 的"外部措施"） |
-| /qrcode/key 明文下发用户私钥 | OPEN-QUESTIONS Q17（临时方案） | 生产必须 TLS + 客户端安全区域存储；入网前按 Q17 评估一次性加密信封/密钥协商 |
-| 防重放/节流/OTP 为单实例内存态 | InMemoryReplayStore、RefreshThrottle、OtpStore | 当前仅支持单实例部署；多实例需共享 IReplayStore 实现（代码扩展，SECURITY-COMPLIANCE 9.4 b 缺口） |
+| /qrcode/key 明文下发用户私钥 | OPEN-QUESTIONS Q17（临时方案） | **M6c 已缓解**：下发要求最近 Issuer:KeyDeliveryVerifyMinutes（默认 5 分钟）内身份复核 + 一次性交付（user_keys.DeliveredAt，重复 409 key-already-delivered）；生产仍必须 TLS + 客户端安全区域存储；入网前按 Q17 评估端侧生成/一次性加密信封 |
+| 防重放/节流/OTP 为单实例内存态 | InMemoryReplayStore、RefreshThrottle、OtpStore、LoginThrottle、ReverifyThrottle | 当前仅支持单实例部署；多实例需共享 IReplayStore 实现（代码扩展，SECURITY-COMPLIANCE 9.4 b 缺口） |
+| 技术栈/构建信息暴露 | Server 头、PDB | **M6c 已处理**：Kestrel AddServerHeader=false（响应无 Server 头）；Host Release 构建不生成 PDB（csproj DebugType=none，发布可再显式 -p:DebugType=None）——部署方无需额外配置 |
 | 无用户注册 API | PLAN §1.3 | 开户走业务系统/直接写库 |
 | 日志卫生 | 脚本验证 0 命中 | 接入集中日志时仍需保证不记请求体/敏感值 |
