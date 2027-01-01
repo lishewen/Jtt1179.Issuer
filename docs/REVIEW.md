@@ -145,3 +145,76 @@ tests/Jtt1179.QrCode.Tests 的 PngToLuminance：SkiaSharp SKBitmap.Decode(PNG) �
 - 独立交叉验证（scripts/verify_vectors.py，python gmssl，不依赖 C# 代码）：m2-qr-min/mid/max 三组按 SPEC 偏移解析全部字段与 inputs 一致；发卡机构签名（证书公钥）、用户签名（码内公钥）、证书链（中心私钥推导的中心公钥验证书第 4～12 字段）四级验签全部为真。
 - SkiaSharp / ZXing.Net.Bindings.SkiaSharp 只出现在 tests/Jtt1179.QrCode.Tests；生产项目仅 QRCoder + ZXing.Net 核心。
 - 备注：TryDecode 的兜底 catch 返回 false 且 error=None，调用方只看 bool 时无影响，M3 验码器按"非 True 即 Malformed"处理。
+
+
+# M3 验码器小结
+
+日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M3）。
+
+提交链：WP3.1 → WP3.2 → WP3.3 → WP3.4，每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+
+## 改动范围
+
+- src/Jtt1179.Verifier：CertificateAuthorityRegistry、IInteroperableInstitutionSet + InMemoryInteroperableInstitutions、VerifyResult/VerificationReport、IReplayStore、QrCodeVerifier、InMemoryReplayStore。
+- tests/Jtt1179.Verifier.Tests：FakeTimeProvider（自写 : TimeProvider，不新增包）、TestCodeFactory、TestReplayStores（SingleUse/PassThrough 两桩）、CertificateAuthorityRegistryTests、InMemoryInteroperableInstitutionsTests、QrCodeVerifierTests、InMemoryReplayStoreTests、PerformanceSmokeTests。
+- vectors/m3-verify-matrix.json（新增）。
+
+## 结果码矩阵（结果码 → 用例）
+
+| 结果码 | 用例 | 机制 |
+|---|---|---|
+| Ok | ok-min / ok-mid / ok-max | m2 三组向量 @ clock = created+30s；Data.PaymentAccountNo == "1234567890123456" |
+| Ok | skew-ok | clock = created+90s，skew = 60s |
+| Malformed | malformed-random-332b | 固定 332B 常量（byte[0]=0x80，byte[i]=(i*7+11)&0xFF）→ detail "decode:BadDataLength" |
+| BadVersion | bad-version | 码内偏移 0 ^0xFF（0x80→0x7F）→ "decode:BadVersion" |
+| CertificateInvalid | cert-ca-index-missing | 码内偏移 8 ^0x03（中心 CA 公钥索引 0x01→0x02 未注册）；另有空注册表桩级用例（简报"不注册中心索引"） |
+| CertificateInvalid | cert-ca-signature-invalid | 码内偏移 10 ^0x01（证书第 5 字段，落在被签的第 4～12 字段内） |
+| IssuerSignatureInvalid | issuer-signature-invalid | 码内偏移 120 ^0x01（支付账户号首字节，发卡机构签名覆盖 3～14） |
+| UserSignatureInvalid | user-signature-invalid | 码内偏移 263 ^0x01（生成时间首字节，仅用户签名覆盖 1～16） |
+| InstitutionNotListed | 白名单为空（桩级） | 第 6/7 字段在发卡机构签名覆盖范围内，码值补丁必先命中 IssuerSignatureInvalid，无法用补丁表达 |
+| CertificateExpired | certificate-expired | clock = 2100-01-01T00:00:00Z（证书失效 1299 → 2099-12-31） |
+| AuthorizationExpired | authorization-expired | clock = created+3601s（授权过期 created+3600；步骤 6 内先于 QrExpired 判定） |
+| QrExpired | qr-expired | clock = created+61s，skew 0（expiresAt = created+60，严格大于才判过期） |
+| NotYetValid | not-yet-valid | clock = created−1s，skew 0 |
+| Replay | 同码两次 VerifyAsync（桩级） | 第一次 Ok、第二次 "replay" |
+
+## skew 行为
+
+- 证书过期按 UTC 日期比较（DateOnly 对当月最后一天）；授权过期按 Unix 秒、码有效期按秒级时间戳比较，均加 skew 秒放宽：now.ToUnixTimeSeconds() > AuthorizationExpiryUtc + skew、now > expiresAt + skew、created > now + skew（边界为闭区间，严格大于才失败）。
+- 防重放登记窗口 = expiresAt + skew − now，登记过期时刻 = now + window = expiresAt + skew，与码值失效时刻一致。
+- 验证：clock = created + 90s、skew = 60s → Ok（矩阵 skew-ok 用例）。
+
+## 防重放（WP3.3）
+
+- InMemoryReplayStore：键 = SHA-256(qrBytes) 小写 hex；TryBeginAsync 先清理已过期项（expiresAt <= now 移除），键存在且未过期 → false，否则登记 → true；Count 读取前先清理。
+- 用例：同码第二次 false；clock 推进超过 window 后同码 true；Count 2 → 清理后 1；验码器级"推进一个完整窗口（30s）后同码再次 Ok"——推进到 now == expiresAt 时登记恰好过期（<= 清理）且码值尚未过期（> 才判过期），两个边界条件在同一时刻翻转，行为确定。
+
+## 性能实测（WP3.3 冒烟，m2-qr-min 332B，PassThrough 桩，预热 50 次 + 计时 1000 次）
+
+| 轮次 | p50 | p95 | max |
+|---|---|---|---|
+| 1 | 3.345ms | 3.448ms | 3.749ms |
+| 2 | 3.348ms | 3.448ms | 4.481ms |
+
+- 断言 p95 < 100ms 通过（每次 VerifyAsync 含 3 次 SM2 验签）；PLAN §5 目标 p95 < 30ms 同样满足，距标准"读取到验证成功 ≤ 300ms"（L977）余量约 87 倍。正式基准（BenchmarkDotNet）按计划放 M6 WP6.2。
+
+## 向量清单（本链新增）
+
+- vectors/m3-verify-matrix.json：14 用例 = Ok×4（ok-min/mid/max + skew-ok）、Malformed×1、BadVersion×1、CertificateInvalid×2、IssuerSignatureInvalid×1、UserSignatureInvalid×1、CertificateExpired×1、AuthorizationExpired×1、QrExpired×1、NotYetValid×1；random 用例内嵌固定 332B 常量 hex 以便回归。
+
+## 与简报描述的差异（按实际 API 实现同等语义）
+
+1. 简报步骤 2 写"cert.Signature.Raw[1..]"：IssuerCertificate.Signature 实为 byte[] 64B r||s（表 18 第 13 字段，无 0x15 格式字节、无 Raw 属性），直接传 Sm2.Verify；两段码签名按 Sm2Signature.Raw[1..] 去 0x15。
+2. m1-cert-issue.json 的 inputs 无完整 certificate_hex：CenterCaPublicKeyIndex 改读 expected.center_ca_public_key_index_hex（即证书第 3 字段记录值，语义不变）。
+3. 矩阵中 ca-index-missing 以"偏移 8 异或"补丁表达注册表查找失败路径（与"不注册"命中同一分支）；简报"不注册中心索引"另以空注册表桩级用例覆盖。
+4. InstitutionNotListed 无法用码值补丁表达（第 6/7 字段被发卡机构签名覆盖），以"白名单为空"桩级用例覆盖（简报验收原文即此机制）。
+5. xunit.v3 分析器约束：XUnit1051 要求异步调用显式传 TestContext.Current.CancellationToken、XUnit1031 禁止 .Result 阻塞——VerifyAsync 调用均显式传 token，存储用例改 async/await。
+
+## OPEN-QUESTIONS
+
+无新增（未遇标准歧义/停止条件；公共 API 未改动）。
+
+## 测试统计
+
+- Jtt1179.Verifier.Tests：15 用例全绿（注册表 4 + 白名单 1 + 验码矩阵与桩级负例 4 + 防重放 4 + 性能冒烟 1 + 占位 1）。
+- 全量 dotnet test：146 通过 / 0 失败 / 3 跳过（M1 Q14 Skip + 两个 JTT1179_GENERATE_VECTORS=1 门控生成用例，与前两链一致）。
