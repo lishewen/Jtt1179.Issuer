@@ -300,18 +300,18 @@ namespace Jtt1179.Issuer;
 public sealed record IssuerProfile(byte[] IssuerCode4, byte[] PlatformNo4, IssuerCertificate Certificate,
     byte[] IssuerPrivateKey32, string? Sm2UserId = null);
 public sealed record IssueRequest(string PaymentAccountNo, byte[] UserAccountNo10, byte UserAccountType,
-    uint SingleTransactionLimit, byte[] UserPublicKey33, byte[]? IssuerCustomData = null);
+    uint SingleTransactionLimit, byte[]? UserPublicKey33 = null, byte[]? IssuerCustomData = null);   // 公钥为空时由用户私钥推导；非空则必须与私钥推导结果一致
 public sealed record IssueOptions(DateTimeOffset Now, ushort ValidSeconds, uint AuthorizationExpiryUtc);
 public sealed record IssuedQrCode(byte[] Bytes, QrCodeData Data, DateTimeOffset ExpiresAt);
-public sealed record OfflinePayload(byte[] IssuerSignedBytes, QrCodeData PartialWithoutUserSignature);
+public sealed record OfflinePayload(byte Version, byte[] IssuerSignedBytes, byte[] IssuerSignature65);   // 第 1、3～15 字段；客户端自算第 2 字段
 public sealed class QrCodeIssuer(IssuerProfile profile)
 {
     public IssuedQrCode IssueOnline(IssueRequest request, byte[] userPrivateKey32, IssueOptions options);
     public OfflinePayload IssueOffline(IssueRequest request, IssueOptions options);
 }
-public static class OfflineCompleter                                   // 客户端侧：补生成时间与用户签名
+public static class OfflineCompleter                                   // 客户端侧：补生成时间（第 16）与用户签名（第 17）
 {
-    public static IssuedQrCode Complete(ReadOnlySpan<byte> issuerSignedBytes, ReadOnlySpan<byte> userPrivateKey32, uint createdAtUtc, string? userId = null);
+    public static IssuedQrCode Complete(OfflinePayload payload, ReadOnlySpan<byte> userPrivateKey32, uint createdAtUtc, string? userId = null);
 }
 public sealed record UserKeyMaterial(Sm2KeyPair Keys, string ProtectedPrivateKey);
 public sealed class UserKeyService(KeyProtector protector)
@@ -323,7 +323,7 @@ public enum AccountStatus { Active, Frozen, Closed }
 public sealed record UserRiskState(string UserId, AccountStatus Status, int ConsecutiveIssuesInWindow,
     DateTimeOffset? LastIssueAt, bool IdentityVerifiedRecently, int RiskLevel);
 public sealed record PolicyDecision(bool Allowed, bool RequiresIdentityVerification, string Reason);
-public sealed record IssuancePolicyOptions(int MaxConsecutiveIssues = 10, TimeSpan Window = default, ushort DefaultValidSeconds = 60);
+public sealed record IssuancePolicyOptions(int MaxConsecutiveIssues = 10, TimeSpan Window = default, ushort DefaultValidSeconds = 60, int MaxRiskLevel = 2);
 public sealed class IssuancePolicy(IssuancePolicyOptions options)
 {
     public PolicyDecision Evaluate(UserRiskState state, DateTimeOffset now);   // 9.5 a)c)
