@@ -3,6 +3,13 @@
   <!-- ASP.NET Core 宿主：API、认证、EF Core。依赖 Issuer、Verifier。 -->
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Design">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
     <ProjectReference Include="..\Jtt1179.Issuer\Jtt1179.Issuer.csproj" />
     <ProjectReference Include="..\Jtt1179.Verifier\Jtt1179.Verifier.csproj" />
   </ItemGroup>

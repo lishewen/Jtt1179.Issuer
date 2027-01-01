@@ -9,7 +9,12 @@
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="xunit.runner.visualstudio" />
     <PackageReference Include="coverlet.collector" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <ProjectReference Include="..\..\src\Jtt1179.Host\Jtt1179.Host.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Issuer\Jtt1179.Issuer.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Verifier\Jtt1179.Verifier.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Crypto\Jtt1179.Crypto.csproj" />
   </ItemGroup>
 
 </Project>
