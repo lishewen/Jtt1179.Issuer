@@ -1,3 +1,5 @@
+using System.Text;
+
 using Org.BouncyCastle.Asn1.GM;
 using Org.BouncyCastle.Asn1.X9;
 using Org.BouncyCastle.Crypto;
@@ -75,6 +77,47 @@ public static class Sm2
         }
 
         return DecodePoint(compressed33).GetEncoded(false);
+    }
+
+    /// <summary>SM2 签名（PlainDSAEncoding，返回 64B r||s）；userId 为空用 DefaultUserId。</summary>
+    public static byte[] Sign(ReadOnlySpan<byte> privateKey32, ReadOnlySpan<byte> data, string? userId = null)
+    {
+        if (privateKey32.Length != PrivateKeyLength)
+        {
+            throw new ArgumentException($"私钥必须为 {PrivateKeyLength} 字节，实际 {privateKey32.Length}");
+        }
+
+        var d = new BigInteger(1, privateKey32.ToArray());
+        var signer = new Org.BouncyCastle.Crypto.Signers.SM2Signer(Org.BouncyCastle.Crypto.Signers.PlainDsaEncoding.Instance);
+        signer.Init(true, new ParametersWithID(
+            new ParametersWithRandom(new ECPrivateKeyParameters(d, Domain), new SecureRandom()),
+            Encoding.UTF8.GetBytes(userId ?? DefaultUserId)));
+        signer.BlockUpdate(data.ToArray(), 0, data.Length);
+        return signer.GenerateSignature();
+    }
+
+    /// <summary>验证 SM2 签名；公钥接受 33B 压缩或 65B 非压缩；任何异常一律返回 false。</summary>
+    public static bool Verify(ReadOnlySpan<byte> publicKey, ReadOnlySpan<byte> data, ReadOnlySpan<byte> signature64, string? userId = null)
+    {
+        try
+        {
+            if (publicKey.Length != CompressedPublicKeyLength && publicKey.Length != UncompressedPublicKeyLength)
+            {
+                return false;
+            }
+
+            ECPoint point = Curve.Curve.DecodePoint(publicKey.ToArray());
+            var signer = new Org.BouncyCastle.Crypto.Signers.SM2Signer(Org.BouncyCastle.Crypto.Signers.PlainDsaEncoding.Instance);
+            signer.Init(false, new ParametersWithID(
+                new ECPublicKeyParameters(point, Domain),
+                Encoding.UTF8.GetBytes(userId ?? DefaultUserId)));
+            signer.BlockUpdate(data.ToArray(), 0, data.Length);
+            return signer.VerifySignature(signature64.ToArray());
+        }
+        catch (Exception)
+        {
+            return false;
+        }
     }
 
     private static ECPoint DecodePoint(ReadOnlySpan<byte> encoded)

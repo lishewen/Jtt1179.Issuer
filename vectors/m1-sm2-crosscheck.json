@@ -1,0 +1,40 @@
+{
+  "name": "m1-sm2-crosscheck",
+  "source": "C# BouncyCastle SM2Signer(PlainDSAEncoding) 生成；python gmssl 3.2.2 独立验签，流程见 docs/REVIEW.md",
+  "created": "2027-01-01",
+  "inputs": {
+    "cases": [
+      {
+        "private_key_hex": "10c97d557550daec9ddf5f57a579355129a75db1dfc12c076bc34faa92f66839",
+        "public_key_xy_hex": "226bd6238a4eb3e827bceb9aff7fa31c10def47a0c061e1c496e6ba1d1f4465185f8fe31e3f29942d9c9e87cf30ed5352d4eb4673ab6fbc9dfcb4e27b91fb5b1",
+        "data_hex": "81ae2146ecf200fe7f2e1aa0c29bcdab",
+        "sig_hex": "9013a6b47047fb533e64e3537407e373cee3ec5524e0e495560a83eef410ca030fe3940edd91a36764e9c50216fa19aa1a7475fa454b2321736e0a42872b7823"
+      },
+      {
+        "private_key_hex": "1638fe69c7840a9ad8aff4a9be799454c2268a459be0fd3737f25431397f8b07",
+        "public_key_xy_hex": "23b322b34fc90a534f2fe20e270076735c5fc49ac0aee84491545e258e450329d407fa49e4a62fd61f9232e3825d921d26f9050079fba3ddece686adf5516fa9",
+        "data_hex": "933551fa6682ca81f0e2f734be4f73b4217f28ede394f8f7",
+        "sig_hex": "1ba1b758edac0b5b5cfc7116a82d4159655362e0bd63f8f766f8df88e84011713496e68611cc0d5a1905626c64426abd307c1e13078b25ee87d1f55843b13df8"
+      },
+      {
+        "private_key_hex": "6b923f1e60f063f69d0bec7afef066a6f7c7dae798c3c39ff0df83b4316b9a42",
+        "public_key_xy_hex": "0c2a0eac25752641b78d466aaa1794f078d1a11997180e934fb2604193016c5eb319f9127ebb21ad7c968b1023b09a8252bcbe9232eb3a230deb61ea64f07283",
+        "data_hex": "53368b79105c7ea60026fc4f9b020a190fcd1ab31fb85678ffe420aebe4e2ef4",
+        "sig_hex": "2a3e1ecb3cd5b70fb5ec4da5fda1afd18827769a5c5534889b0eb4f862763570f0246ce93d1a638b8a8e9fb86d407b479e90a0f10b7688aaa8bc0e62d68d210f"
+      }
+    ]
+  },
+  "expected": {
+    "cases": [
+      {
+        "python_sig_hex": "cfc6330a1c0152f65c05ec6ef8bdc212439938d2178564e6ec2e012b18a566c0d8c90a15a4b386b7bdfdefb9f5b484c447685618dbc0c0094abc95b076079c56"
+      },
+      {
+        "python_sig_hex": "bef1bdee9db6ef3dea2e3ef71316f9e4b7bcd0865923b2472f929dcb7c81e7ad17ed028bacf6fdcbcc1127f1c9be66ffa76b4eb54b80351f4a6fe426d175c43b"
+      },
+      {
+        "python_sig_hex": "fe5a46772e2d93fa3b9f76e4a39e3143f2240e148453b53bb8cb7c20e12d84a2ac02a60404c157314892d5578053bebfde6802a345212c5395e381deaff28f74"
+      }
+    ]
+  }
+}
