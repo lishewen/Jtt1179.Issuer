@@ -33,6 +33,9 @@ internal static class VectorJson
         return JsonDocument.Parse(File.ReadAllText(path));
     }
 
+    internal static byte[] GetHex(JsonElement element, string property)
+        => Convert.FromHexString(GetString(element, property));
+
     internal static string GetString(JsonElement element, string property)
         => element.GetProperty(property).GetString() ?? throw new FormatException($"向量字段 {property} 缺失");
 }
