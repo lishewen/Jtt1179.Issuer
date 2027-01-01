@@ -1,7 +1,14 @@
+using System.Security.Claims;
+using System.Security.Cryptography;
 using Jtt1179.Crypto;
+using Jtt1179.Host;
+using Jtt1179.Host.Auth;
 using Jtt1179.Host.Data;
+using Jtt1179.Issuer;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Tokens;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -30,25 +37,156 @@ builder.Services.AddDbContext<IssuerDbContext>((serviceProvider, options) =>
 // 时间统一走 TimeProvider（测试替换为 FakeTimeProvider）
 builder.Services.AddSingleton(TimeProvider.System);
 
-// 主密钥保护的密钥服务（启动校验见下方 Run 前）
+// 主密钥保护的密钥服务（启动校验见 Build 之后）
 builder.Services.AddSingleton(serviceProvider =>
 {
     KeysOptions keys = serviceProvider.GetRequiredService<IOptions<KeysOptions>>().Value;
     return new KeyProtector(Convert.FromBase64String(keys.MasterKey));
 });
 
+// JWT 签发与认证（WP5.2）：HS256，验证 Issuer/Audience/Lifetime，ClockSkew 10s，仅接受 HS256
+
+builder.Services.AddSingleton(serviceProvider =>
+{
+    JwtOptions jwt = serviceProvider.GetRequiredService<IOptions<JwtOptions>>().Value;
+        return new JwtTokenIssuer(
+        Convert.FromBase64String(jwt.SigningKey),
+        jwt.Issuer,
+        jwt.Audience,
+        TimeSpan.FromMinutes(jwt.LifetimeMinutes));
+});
+// JwtBearer 选项在“选项解析期”绑定 JwtOptions（而非注册期捕获快照），
+// 保证 WAF/环境变量覆盖配置后签名与验证使用同一密钥。
+builder.Services.AddSingleton(serviceProvider => serviceProvider.GetRequiredService<IOptions<JwtOptions>>().Value);
+
+builder.Services
+    .AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
+    .AddJwtBearer();
+builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationScheme)
+    .Configure<JwtOptions>((bearer, jwt) =>
+    {
+        bearer.MapInboundClaims = false; // 保持 sub/jti/device/role 原始 claim 名
+        bearer.TokenValidationParameters = new TokenValidationParameters
+        {
+            ValidateIssuer = true,
+            ValidIssuer = jwt.Issuer,
+            ValidateAudience = true,
+            ValidAudience = jwt.Audience,
+            ValidateIssuerSigningKey = true,
+            IssuerSigningKey = new SymmetricSecurityKey(DecodeBase64OrPlaceholder(jwt.SigningKey)),
+            ValidateLifetime = true,
+            ClockSkew = TimeSpan.FromSeconds(10),
+            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            NameClaimType = "sub",
+            RoleClaimType = "role",
+        };
+    });
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("admin", policy => policy.RequireClaim("role", "admin"));
+});
+
+// 认证会话服务
+builder.Services.AddSingleton<OtpStore>();
+builder.Services.AddScoped<SessionValidator>();
+
 var app = builder.Build();
 
-// Keys:MasterKey 为空启动即失败（EF 设计期工具在 Build 处截获，不受影响）
+// ── 启动校验（EF 设计期工具在 Build 处截获 host，不会执行到这里）──
 KeysOptions keysOptions = app.Services.GetRequiredService<IOptions<KeysOptions>>().Value;
 if (string.IsNullOrWhiteSpace(keysOptions.MasterKey))
 {
     throw new InvalidOperationException("Keys:MasterKey 未配置：需要 base64 编码的 16 字节主密钥");
 }
 
+if (builder.Configuration.GetSection("Jwt").Get<JwtOptions>() is { SigningKey.Length: > 0 } jwtStartup && DecodeBase64OrPlaceholder(jwtStartup.SigningKey).Length < 32)
+{
+    throw new InvalidOperationException("Jwt:SigningKey 未配置或解码后不足 32 字节（HS256 要求）");
+}
+
+// Seed：非空且库为空时创建 admin 用户（role 由 AdminPhone 比对在登录时赋予）
+await using (var scope = app.Services.CreateAsyncScope())
+{
+    SeedOptions seed = scope.ServiceProvider.GetRequiredService<IOptions<SeedOptions>>().Value;
+    if (!string.IsNullOrWhiteSpace(seed.AdminPhone) && !string.IsNullOrWhiteSpace(seed.AdminPassword))
+    {
+        IssuerDbContext seedDb = scope.ServiceProvider.GetRequiredService<IssuerDbContext>();
+        if (!await seedDb.Users.AnyAsync())
+        {
+            TimeProvider clock = scope.ServiceProvider.GetRequiredService<TimeProvider>();
+            seedDb.Users.Add(new User
+            {
+                Id = Guid.NewGuid(),
+                AccountNo16 = NewAccountNo16(),
+                UserAccountNo10 = RandomNumberGenerator.GetBytes(10),
+                Phone = seed.AdminPhone,
+                PasswordHash = PasswordHasher.Hash(seed.AdminPassword),
+                Status = AccountStatus.Active,
+                RiskLevel = 0,
+                CreatedAt = clock.GetUtcNow(),
+            });
+            await seedDb.SaveChangesAsync();
+        }
+    }
+}
+
+// ── 中间件 ──
+app.UseAuthentication();
+
+// 会话复核：已认证请求的 jti 必须对应存在、未撤销且未过期的 LoginSession（9.5 b) 单终端即时下线）
+app.Use(async (context, next) =>
+{
+    if (context.User.Identity?.IsAuthenticated == true)
+    {
+        Guid.TryParse(context.User.FindFirstValue("jti"), out Guid jti);
+        SessionValidator validator = context.RequestServices.GetRequiredService<SessionValidator>();
+        if (jti == Guid.Empty || !await validator.IsValidAsync(jti, context.RequestAborted))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            await context.Response.WriteAsJsonAsync(new { error = "session-invalid" }, context.RequestAborted);
+            return;
+        }
+    }
+
+    await next(context);
+});
+
+app.UseAuthorization();
+
+// ── 端点 ──
+var api = app.MapGroup("/api/v1");
+api.MapAuthEndpoints();
+
 app.MapGet("/", () => "Jtt1179.Host");
 
 app.Run();
+
+// base64 解码；配置缺失/非法时返回占位密钥（启动校验会在 Run 前抛出，EF 设计期不受影响）
+static byte[] DecodeBase64OrPlaceholder(string value)
+{
+    try
+    {
+        byte[] decoded = Convert.FromBase64String(value);
+        return decoded.Length > 0 ? decoded : new byte[32];
+    }
+    catch (FormatException)
+    {
+        return new byte[32];
+    }
+}
+
+// 随机 16 位数字支付账户号（首位非 0）
+static string NewAccountNo16()
+{
+    char[] digits = new char[16];
+    digits[0] = (char)('1' + RandomNumberGenerator.GetInt32(9));
+    for (int i = 1; i < digits.Length; i++)
+    {
+        digits[i] = (char)('0' + RandomNumberGenerator.GetInt32(10));
+    }
+
+    return new string(digits);
+}
 
 // WebApplicationFactory&lt;Program&gt; 可见性
 public partial class Program
