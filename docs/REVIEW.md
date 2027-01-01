@@ -454,3 +454,13 @@ ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 
   2. 自定义 exe 入口时 WAF 无法自动定位被测应用内容根（xunit.v3 运行器场景才能自动解析）→ 入口程序集声明 [WebApplicationFactoryContentRoot("Jtt1179.Host", "../../../../../src/Jtt1179.Host", "Jtt1179.Host.csproj", "1")]。
   3. --latency 复用 Host 构建期种子 admin（配置 Seed:AdminPhone/AdminPassword），不再手动插用户（同手机号唯一约束冲突）。
   4. ManageCertificateAsync 链中中心密钥临时生成（非向量密钥），与 M5b AdminTests 同链同语义。
+
+### WP6.3 OpenSSL 独立验签（外部实现交叉验证）
+
+- 环境：`openssl version` → OpenSSL 4.1.1 1 Dec 2026（Library: OpenSSL 4.1.1 1 Dec 2026）；`openssl list -public-key-algorithms | grep -i sm2` 含 OpenSSL SM2 implementation / curveSM2，本机直接可用（无需 docker alpine 备选）。
+- 脚本：scripts/verify_vectors_openssl.py（python3 仅标准库 + 调 openssl；临时目录固定 /tmp，跑完 shutil.rmtree 删除，复跑确认无残留）。
+- 覆盖 11 组用例：m1-sm2-crosscheck 全部 3 组（65B 非压缩公钥 + data + 64B r||s）；m2-qr-min/mid/max 各 2 组 = 发卡机构签名（证书公钥 = cert[20:53] 压缩解压 65B，验第 3～14 字段）+ 用户签名（码第 10 字段压缩公钥解压，验第 1～16 字段）；m4-roundtrip 2 组（公钥按 inputs 私钥以纯 Python 曲线数量乘推导，与证书/记录公钥比对自检）。
+- 构造方法：SPKI 前缀取自 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:SM2 导出公钥的 BIT STRING 内容（unused-bits 字节）之前（本机实测 26 字节 = SPKI 头 + ecPublicKey OID + SM2 曲线 OID 参数 + BIT STRING 头，简报预估"约 23 字节"实际为 26，方法一致）；r||s → DER ECDSA-Sig-Value（INTEGER 高位补 0x00）。
+- 命令示例：`openssl pkeyutl -verify -pubin -keyform DER -inkey pub.der -rawin -digest sm3 -pkeyopt distid:1234567812345678 -sigfile sig.der -in data.bin`；distid 与向量签名用户 ID 一致（Sm2.DefaultUserId = 1234567812345678），全部一次通过，无 distid 分歧，无需记 OPEN-QUESTIONS。
+- 结果：**openssl cross-check OK: 11/11**（退出码 0）。失败路径另以篡改副本验证：FAIL 行 + openssl 输出细节 + `openssl cross-check FAILED: 10/11` + 退出码 1。
+- BTool 解析器核对：环境无 BTool，**未做**（需人工 BTool 核对 1 组码值字段，见 WP6.5 收尾标注）。
