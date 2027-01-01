@@ -17,22 +17,7 @@ public class Sm3Tests
             ToHex(Sm3.Hash(Encoding.ASCII.GetBytes("abc"))));
     }
 
-    /// <summary>
-    /// 简报期望值与 GB/T 32905—2016 示例二不符：BouncyCastle 与 gmssl（Python）两个独立实现
-    /// 均输出 debe9ff92275b8a138604889c18e5a4d6fdb70e5387e5765293dcba39c0c5732。
-    /// 按简报"不要改期望值"保留原期望并 Skip，见 docs/OPEN-QUESTIONS.md Q14。
-    /// </summary>
-    [Fact(Skip = "Q14：简报期望值 dece3684… 与 GB/T 32905 示例二 debe9ff9… 不符，待确认（不改期望值，见 docs/OPEN-QUESTIONS.md）")]
-    public void Hash_AbcdRepeated16Times_BriefVector_PendingConfirmation()
-    {
-        var data = Encoding.ASCII.GetBytes(string.Concat(Enumerable.Repeat("abcd", 16)));
-        Assert.Equal(64, data.Length);
-        Assert.Equal(
-            "dece3684a7e546b2a4aef6c2adb8f0e6eaf01a4a27b5eda0db9a3c39e372b1b",
-            ToHex(Sm3.Hash(data)));
-    }
-
-    /// <summary>GB/T 32905—2016 示例二（标准值，独立实现交叉一致），替代上者待确认后择一保留。</summary>
+    /// <summary>GB/T 32905—2016 示例二（BouncyCastle 与 gmssl 两个独立实现结果一致；Q14 已关闭：简报期望值为笔误）。</summary>
     [Fact]
     public void Hash_AbcdRepeated16Times_StandardVector()
     {
