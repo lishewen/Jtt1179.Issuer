@@ -264,10 +264,12 @@ public enum QrErrorCorrection { L = 7, M = 15, Q = 25, H = 30 }
 public sealed record QrImageOptions(QrErrorCorrection ErrorCorrection = QrErrorCorrection.M, int PixelsPerModule = 8, int MarginModules = 4);
 public static class BinaryQrCode
 {
-    public static byte[] EncodePng(ReadOnlySpan<byte> payload, QrImageOptions? options = null);
-    public static string EncodeSvg(ReadOnlySpan<byte> payload, QrImageOptions? options = null);
-    public static bool TryDecodePng(ReadOnlySpan<byte> png, out byte[] payload);       // ZXing BYTE_SEGMENTS
+    public static byte[] EncodePng(ReadOnlySpan<byte> payload, QrImageOptions? options = null);        // QRCoder PngByteQRCode
+    public static string EncodeSvg(ReadOnlySpan<byte> payload, QrImageOptions? options = null);        // QRCoder SvgQRCode
+    public static byte[] RenderLuminance(ReadOnlySpan<byte> payload, QrImageOptions? options = null);  // 8bit 灰度：模块×PixelsPerModule + 边距
+    public static bool TryDecodeLuminance(ReadOnlySpan<byte> gray8, int width, int height, out byte[] payload); // ZXing 核心，无图像绑定
 }
+// PNG 像素读取不进生产库：测试项目用 ZXing.Net.Bindings.SkiaSharp（MIT）把 PNG 转灰度后调用 TryDecodeLuminance；M5 的 CLI 同样在 Tools 里引用绑定。
 
 // ===== Jtt1179.Verifier =====
 namespace Jtt1179.Verifier;
@@ -420,7 +422,7 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 lightContext: true（简报自包含）。
 ~~~
 
-主会话评审（每条链后）：`git diff --stat` → 读公共 API 文件的 diff → `dotnet build` + `dotnet test` → 抽查向量与原文行段逐字段对照 → grep 日志/源码无私钥明文 → 抽 1 个 Flash 自报通过的测试删掉断言确认会红。
+主会话评审（每条链后）：红检查改断言后必须重新编译运行；还原用 git checkout -- <file> 并 dotnet build --no-incremental 再跑全量（mv 还原 .bak 会保留旧时间戳导致增量编译不重编，2027-01-01 M1 评审踩过）。`git diff --stat` → 读公共 API 文件的 diff → `dotnet build` + `dotnet test` → 抽查向量与原文行段逐字段对照 → grep 日志/源码无私钥明文 → 抽 1 个 Flash 自报通过的测试删掉断言确认会红。
 
 ## 8. 待确认问题（初始清单，写入 docs/OPEN-QUESTIONS.md）
 
