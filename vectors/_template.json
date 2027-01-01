@@ -1,0 +1,14 @@
+{
+  "name": "m0-template-case",
+  "source": "在此写来源：标准原文行段（如 JT/T 1179—2018 L376–L408）或 自生成+生成方式",
+  "created": "2027-01-01",
+  "inputs": {
+    "some_bytes_hex": "001122aabbccddeeff",
+    "some_integer": 123456,
+    "some_timestamp_utc": 1795000000
+  },
+  "expected": {
+    "result_bytes_hex": "deadbeef",
+    "protected_key_b64": "AAAAAA=="
+  }
+}
