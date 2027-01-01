@@ -1,7 +1,26 @@
+# build output
 bin/
 obj/
-*.user
-.vs/
-TestResults/
+out/
+publish/
 artifacts/
+*.binlog
+# IDE
+.vs/
+.idea/
+*.suo
+*.user
+# test / benchmarks
+TestResults/
+BenchmarkDotNet.Artifacts/
+coverage/
+# agent scratch (OpenClaw child sessions with cwd = repo root)
 .openclaw/
+# OS
+.DS_Store
+Thumbs.db
+# local secrets (never commit)
+appsettings.*.Local.json
+*.pfx
+*.key
+secrets/

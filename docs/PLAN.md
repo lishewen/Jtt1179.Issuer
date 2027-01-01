@@ -340,9 +340,10 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 | WP0.3 向量约定 | docs/VECTOR-FORMAT.md + vectors/README.md：JSON 结构（name、keys、input、output hex、source、date）；命名 `vectors/{milestone}-{case}.json` | 模板文件 1 个；格式说明含 hex/base64 规则（hex 小写无分隔，字节序大端） |
 | WP0.4 问题清单初稿 | docs/OPEN-QUESTIONS.md 写入 §8 全部条目 | 文件存在，编号 Q1…Q11 |
 
-### M1 密码底座（Jtt1179.Crypto）
+### M1 密码底座（Jtt1179.Crypto；先做 WP2.1，因证书签发依赖 Core 的证书/签名类型）
 | WP | 目标 | 要点 | 验收 |
 |---|---|---|---|
+| WP2.1 签名与证书类型 | Sm2Signature、IssuerCertificateRequest、IssuerCertificate（Parse/ToBytes/SignedBytes/GetExpiryEnd） | 偏移量用常量数组，单一来源；Parse 严格长度 | 每类往返字节相等；SignedBytes 长度 52/47；长度差 1 字节抛 QrCodeException |
 | WP1.1 SM3 | Sm3.Hash | SM3Digest | 向量：SM3("abc")=66c7f0f4…ba8e0（GB/T 32905 标准向量）；空输入 32B |
 | WP1.2 SM2 密钥 | GenerateKeyPair / FromPrivateKey / Compress / Decompress | GMNamedCurves.sm2p256v1；GetEncoded(true)/(false)；DecodePoint | 固定私钥 → 压缩公钥 33B、解压回环；非法点抛异常 |
 | WP1.3 SM2 签名 | Sign / Verify | SM2Signer(PlainDSAEncoding.Instance)，默认 ID via withId；签名 64B；验证接受 33B/65B 公钥 | GM/T 0003.2—2012 附录 A 向量（ID 1234567812345678，消息 "message digest"，固定 d、k、期望 r/s）：向量值从 BouncyCastle 测试套件 SM2SignerTest 抄录，并在向量文件 source 字段写明 URL；篡改 1 字节验签失败 |
@@ -352,7 +353,6 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 ### M2 码结构与编解码（Jtt1179.Core、Jtt1179.QrCode）
 | WP | 目标 | 要点 | 验收 |
 |---|---|---|---|
-| WP2.1 签名与证书类型 | Sm2Signature、IssuerCertificateRequest、IssuerCertificate（Parse/ToBytes/SignedBytes/GetExpiryEnd） | 偏移量用常量数组，单一来源；Parse 严格长度 | 每类往返字节相等；SignedBytes 长度 52/47；长度差 1 字节抛 QrCodeException |
 | WP2.2 QrCodeData 模型 | 属性 + DataLength + 两个 SignedBytes | ans 字段左靠右补空格（附录 A L1084）；构造时校验长度 | 非法长度/版本/自定义域>32 全部抛 QrCodeException 并带正确 QrCodeError |
 | WP2.3 QrCodeCodec | Encode / Decode / TryDecode | 多字节整数大端（Q2）；字段 2 = 第 3～17 字段总长 | 向量：手工拼 364B 码值 → Decode 字段逐一断言 → Encode 字节相等；每个 QrCodeError 至少 1 个负例 |
 | WP2.4 QR 图 | BinaryQrCode | QRCoder PayloadGenerator.Bytes(Byte)；ECC 默认 M；ZXing 解码取 BYTE_SEGMENTS | 364B 载荷 PNG 编码→解码字节相等；SVG 输出含 `<svg`；L/M 两档均可解 |
@@ -397,6 +397,8 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 交易记录 TLV（表 9–14、附录 B）、清分文件接口（8.2，需 JT/T 978.4）、白名单文件 BCBN 解析（L828–L838）、受理终端摄像头模拟。
 
 ## 6. 测试与神谕策略（没有开源参考实现）
+
+**签名类向量规则**：SM2 签名带随机数，向量的 expected 只对非签名字段做字节相等断言；签名字段一律用 Verify 断言为真，参考值只记录不回归。SM2 另用独立实现（Python 包 gmssl，装在临时 venv /tmp/jtt1179-venv）做交叉验签，结果记入 docs/REVIEW.md。
 
 1. **标准向量**：SM3、SM2、SM4 用国标/GM/T 向量；SM2 向量从 BouncyCastle 测试套件抄录并注明来源。
 2. **自洽向量**：固定密钥 + 固定时间 → 码值 hex 存入 vectors/，作为回归基线。
