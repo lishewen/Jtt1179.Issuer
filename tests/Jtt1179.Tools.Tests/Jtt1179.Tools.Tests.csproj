@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" />
+    <ProjectReference Include="..\..\src\Jtt1179.Tools\Jtt1179.Tools.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Crypto\Jtt1179.Crypto.csproj" />
+  </ItemGroup>
+
+</Project>

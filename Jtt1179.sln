@@ -29,6 +29,12 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Jtt1179.Issuer.Tests", "tes
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Jtt1179.Host.IntegrationTests", "tests\Jtt1179.Host.IntegrationTests\Jtt1179.Host.IntegrationTests.csproj", "{3B52A3EB-8009-4492-96BF-66384489380E}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Jtt1179.Tools.Tests", "tests\Jtt1179.Tools.Tests\Jtt1179.Tools.Tests.csproj", "{13260337-B799-4D12-82CB-4D3A85725B1D}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -195,8 +201,23 @@ Global
 		{3B52A3EB-8009-4492-96BF-66384489380E}.Release|x64.Build.0 = Release|Any CPU
 		{3B52A3EB-8009-4492-96BF-66384489380E}.Release|x86.ActiveCfg = Release|Any CPU
 		{3B52A3EB-8009-4492-96BF-66384489380E}.Release|x86.Build.0 = Release|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Debug|x64.Build.0 = Debug|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Debug|x86.Build.0 = Debug|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Release|Any CPU.Build.0 = Release|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Release|x64.ActiveCfg = Release|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Release|x64.Build.0 = Release|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Release|x86.ActiveCfg = Release|Any CPU
+		{13260337-B799-4D12-82CB-4D3A85725B1D}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{13260337-B799-4D12-82CB-4D3A85725B1D} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 	EndGlobalSection
 EndGlobal
