@@ -82,3 +82,10 @@ SM2 语义正确性由 c) 双向交叉验证覆盖。
 - `Org.BouncyCastle.Security.SecureRandom` 继承自 `System.Random`（非
   `System.Security.Cryptography.RandomNumberGenerator`），存在可重写的
   `NextBytes(byte[])` 与 `NextBytes(byte[], int, int)`。
+
+## M1 收尾备注（2027-01-01）
+
+- 提交链：WP2.1 → WP1.1 → WP1.2 → WP1.3 → WP1.4 → WP1.5 → WP1.6，每 WP 均 dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+- 最终全量：dotnet test 成功 86、失败 0、跳过 3（Q14 简报向量用例 + 两个 JTT1179_GENERATE_VECTORS=1 门控的向量生成用例）。
+- 偏离与问题：Q13（服务标识 01 01 00 00 待中心确认）、Q14（简报 SM3 64B 期望值与 GB/T 32905 示例二不符，测试保留简报值 Skip、另以标准值用例全绿）、Q15（GmSSL 附录 A 向量文件不可达，未做固定 k 复现）。
+- BouncyCastle API 差异见上文"附"节：SM2Signer 无 WithId（用 ParametersWithID）；PlainDsaEncoding 命名大小写。
