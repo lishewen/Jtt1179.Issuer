@@ -62,6 +62,34 @@ internal static class TestIssuer
     internal static byte[] CustomDataOf(string vectorName)
         => ReadVector(vectorName, (inputs, _) => VectorJson.HexOf(inputs, "issuer_custom_data_hex"));
 
+    /// <summary>m2 向量输入整包（生成 m4-roundtrip 用）。</summary>
+    internal sealed record VectorInputs(
+        IssuerCertificate Certificate,
+        string PaymentAccountNo,
+        byte[] UserAccountNo,
+        byte UserAccountType,
+        uint SingleTransactionLimit,
+        byte[] UserPublicKey,
+        byte[] UserPrivateKey,
+        byte[] IssuerPrivateKey,
+        byte[] IssuerCode,
+        byte[] PlatformNo,
+        byte[] CustomData);
+
+    internal static VectorInputs LoadVectorInputs(string vectorName)
+        => ReadVector(vectorName, (inputs, _) => new VectorInputs(
+            IssuerCertificate.Parse(VectorJson.HexOf(inputs, "certificate_hex")),
+            inputs.GetProperty("payment_account_no").GetString()!,
+            VectorJson.HexOf(inputs, "user_account_no_hex"),
+            (byte)inputs.GetProperty("user_account_type").GetInt32(),
+            (uint)inputs.GetProperty("single_transaction_limit").GetInt64(),
+            VectorJson.HexOf(inputs, "user_public_key_compressed_hex"),
+            VectorJson.HexOf(inputs, "user_private_key_hex"),
+            VectorJson.HexOf(inputs, "issuer_private_key_hex"),
+            VectorJson.HexOf(inputs, "issuer_code_hex"),
+            VectorJson.HexOf(inputs, "platform_no_hex"),
+            VectorJson.HexOf(inputs, "issuer_custom_data_hex")));
+
     internal static IssuedQrCode IssueOnlineFromVector(
         string vectorName, byte[]? customData = null, byte accountType = UserAccountTypes.Ordinary)
         => new QrCodeIssuer(ProfileFromVector(vectorName)).IssueOnline(
