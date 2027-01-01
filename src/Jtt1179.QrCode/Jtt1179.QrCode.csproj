@@ -1,6 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- 二进制码值与 QR 图互转。只依赖 Core。 -->
+  <!-- 二进制码值与 QR 图互转。只依赖 Core；QRCoder 生成 PNG/SVG，ZXing.Net 解码（灰度）。 -->
+
+  <ItemGroup>
+    <PackageReference Include="QRCoder" />
+    <PackageReference Include="ZXing.Net" />
+  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Jtt1179.Core\Jtt1179.Core.csproj" />
