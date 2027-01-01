@@ -1,0 +1,27 @@
+{
+  "name": "m2-qr-decode-332b",
+  "source": "JT/T 1179-2018 表 2 偏移量表（docs/SPEC-QRCODE.md §2）手工拼装，python3 生成；签名为固定测试字节（表 3：首字节 0x15，见 Q3），测试只断言长度 65 与首字节",
+  "created": "2027-01-01",
+  "inputs": {
+    "qr_length": 332
+  },
+  "expected": {
+    "version": 128,
+    "data_length": 329,
+    "certificate_hex": "2401010000011211010800129900a1b20404002102101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "payment_account_no": "PAY-TEST-0001",
+    "user_account_no_hex": "0102030405060708090a",
+    "issuer_code_hex": "11010800",
+    "platform_no_hex": "21222324",
+    "user_account_type": 1,
+    "single_transaction_limit": 1234,
+    "user_public_key_hex": "03202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+    "authorization_expiry_utc": 1735693200,
+    "valid_seconds": 60,
+    "issuer_custom_data_hex": "",
+    "issuer_signature_hex": "15dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "created_at_utc": 1735689600,
+    "user_signature_hex": "15eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "qr_bytes_hex": "8001492401010000011211010800129900a1b20404002102101112131415161718191a1b1c1d1e1f202122232425262728292a2b2c2d2e2fbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb5041592d544553542d303030312020200102030405060708090a1101080021222324010004d203202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f67749390003c0015dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd6774858015eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+}

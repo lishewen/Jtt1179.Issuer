@@ -39,6 +39,146 @@ public static class QrCodeCodec
     internal const int PaymentAccountNoBytes = 16;
     internal const int MaxCustomLength = 32;
 
+    /// <summary>编码为完整码值（332～364B）；属性非法抛 QrCodeException。</summary>
+    public static byte[] Encode(QrCodeData data)
+    {
+        ValidateSignature(data.IssuerSignature, "发卡机构授权签名");
+        ValidateSignature(data.UserSignature, "用户私钥签名");
+        int n = data.CustomLength;
+        var bytes = new byte[3 + data.DataLength];
+        WriteFields(data, bytes.AsSpan(0, QrCodeData.UserSignedFixedLength + n));
+        data.UserSignature.Raw.Span.CopyTo(bytes.AsSpan(QrCodeData.UserSignedFixedLength + n));
+        return bytes;
+    }
+
+    /// <summary>解析完整码值；非法抛 QrCodeException（校验顺序：长度→版本→数据长度→自定义域→签名→证书）。</summary>
+    public static QrCodeData Decode(ReadOnlySpan<byte> bytes)
+    {
+        if (!TryDecode(bytes, out var data, out var error))
+        {
+            throw new QrCodeException(error, $"码值解析失败：{error}");
+        }
+
+        return data;
+    }
+
+    /// <summary>尝试解析完整码值；任何分支不抛异常，失败时 error 给出首个未通过项。</summary>
+    public static bool TryDecode(ReadOnlySpan<byte> bytes, out QrCodeData data, out QrCodeError error)
+    {
+        data = null!;
+        error = QrCodeError.None;
+        try
+        {
+            if (bytes.Length < MinLength)
+            {
+                error = QrCodeError.TooShort;
+                return false;
+            }
+
+            if (bytes.Length > MaxLength)
+            {
+                error = QrCodeError.TooLong;
+                return false;
+            }
+
+            if (bytes[OffsetVersion] < VersionMin || bytes[OffsetVersion] > VersionMax)
+            {
+                error = QrCodeError.BadVersion;
+                return false;
+            }
+
+            if (BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(OffsetDataLength, 2)) != bytes.Length - 3)
+            {
+                error = QrCodeError.BadDataLength;
+                return false;
+            }
+
+            int n = bytes.Length - MinLength;
+            int customLength = bytes[OffsetCustomLength];
+            if (customLength > MaxCustomLength || customLength != n)
+            {
+                error = QrCodeError.BadCustomDataLength;
+                return false;
+            }
+
+            int issuerSigOffset = OffsetCustomData + n;
+            int userSigOffset = issuerSigOffset + Sm2Signature.Length + sizeof(uint);
+            if (bytes[issuerSigOffset] != Sm2Signature.FormatByte || bytes[userSigOffset] != Sm2Signature.FormatByte)
+            {
+                error = QrCodeError.BadSignatureFormat;
+                return false;
+            }
+
+            IssuerCertificate certificate;
+            try
+            {
+                certificate = IssuerCertificate.Parse(bytes.Slice(OffsetCertificate, IssuerCertificate.Length));
+            }
+            catch (QrCodeException)
+            {
+                error = QrCodeError.BadCertificateLength;
+                return false;
+            }
+
+            data = new QrCodeData
+            {
+                Version = bytes[OffsetVersion],
+                Certificate = certificate,
+                PaymentAccountNo = DecodeAns(bytes.Slice(OffsetPaymentAccountNo, PaymentAccountNoBytes)),
+                UserAccountNo = bytes.Slice(OffsetUserAccountNo, 10).ToArray(),
+                IssuerCode = bytes.Slice(OffsetIssuerCode, 4).ToArray(),
+                PlatformNo = bytes.Slice(OffsetPlatformNo, 4).ToArray(),
+                UserAccountType = bytes[OffsetUserAccountType],
+                SingleTransactionLimit = ReadUInt24BigEndian(bytes.Slice(OffsetSingleTransactionLimit, 3)),
+                UserPublicKey = bytes.Slice(OffsetUserPublicKey, 33).ToArray(),
+                AuthorizationExpiryUtc = BinaryPrimitives.ReadUInt32BigEndian(bytes.Slice(OffsetAuthorizationExpiryUtc, 4)),
+                ValidSeconds = BinaryPrimitives.ReadUInt16BigEndian(bytes.Slice(OffsetValidSeconds, 2)),
+                IssuerCustomData = bytes.Slice(OffsetCustomData, n).ToArray(),
+                IssuerSignature = new Sm2Signature(bytes.Slice(issuerSigOffset, Sm2Signature.Length).ToArray()),
+                CreatedAtUtc = BinaryPrimitives.ReadUInt32BigEndian(bytes.Slice(issuerSigOffset + Sm2Signature.Length, 4)),
+                UserSignature = new Sm2Signature(bytes.Slice(userSigOffset, Sm2Signature.Length).ToArray()),
+            };
+            return true;
+        }
+        catch (QrCodeException ex)
+        {
+            data = null!;
+            error = ex.Error;
+            return false;
+        }
+        catch (Exception)
+        {
+            data = null!;
+            error = QrCodeError.None;
+            return false;
+        }
+    }
+
+    /// <summary>签名字段必须为 65B（含 0x15 格式字节）。</summary>
+    private static void ValidateSignature(Sm2Signature signature, string name)
+    {
+        if (signature.Raw.Length != Sm2Signature.Length)
+        {
+            throw new QrCodeException(QrCodeError.BadSignatureFormat, $"{name}必须为 {Sm2Signature.Length} 字节，实际 {signature.Raw.Length}");
+        }
+    }
+
+    /// <summary>ans 字段解码：去掉尾部 0x20 后按 ASCII 返回。</summary>
+    private static string DecodeAns(ReadOnlySpan<byte> bytes)
+    {
+        int end = bytes.Length;
+        while (end > 0 && bytes[end - 1] == 0x20)
+        {
+            end--;
+        }
+
+        return System.Text.Encoding.ASCII.GetString(bytes[..end]);
+    }
+
+    /// <summary>3 字节大端整数。</summary>
+    private static uint ReadUInt24BigEndian(ReadOnlySpan<byte> bytes)
+        => ((uint)bytes[0] << 16) | ((uint)bytes[1] << 8) | bytes[2];
+
     /// <summary>
     /// 内部写入器：校验第 1～16 字段并写入 destination 前 267+N 字节（字段 1～16）。
     /// Encode 与 QrCodeData 两个 SignedBytes 共用，保证偏移逻辑单一来源。
