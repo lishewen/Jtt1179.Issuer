@@ -218,3 +218,68 @@ tests/Jtt1179.QrCode.Tests 的 PngToLuminance：SkiaSharp SKBitmap.Decode(PNG) �
 
 - Jtt1179.Verifier.Tests：15 用例全绿（注册表 4 + 白名单 1 + 验码矩阵与桩级负例 4 + 防重放 4 + 性能冒烟 1 + 占位 1）。
 - 全量 dotnet test：146 通过 / 0 失败 / 3 跳过（M1 Q14 Skip + 两个 JTT1179_GENERATE_VECTORS=1 门控生成用例，与前两链一致）。
+
+# M4 发码核心小结
+
+日期：2027-01-01（Asia/Shanghai）。执行者：GLM-5.3-Flash（任务链 M4）。
+
+提交链：WP4.1 → WP4.2 → WP4.3 → WP4.4 → WP4.5，每 WP dotnet build 0 警告 0 错误、dotnet test 全绿、git commit（未 push）。
+
+## 改动范围
+
+- src/Jtt1179.Issuer（新项目文件）：IssuerModels.cs（IssuerProfile / IssueRequest / IssueOptions / IssuedQrCode）、QrCodeIssuer.cs（IssueOnline / IssueOffline）、OfflineCompleter.cs（OfflinePayload / Complete）、UserKeyService.cs（UserKeyMaterial）、IssuancePolicy.cs（AccountStatus / UserRiskState / PolicyDecision / IssuancePolicyOptions）。
+- tests/Jtt1179.Issuer.Tests：csproj 新增对 Jtt1179.Verifier 的 ProjectReference；VectorJson、TestIssuer、CodeBytes、FakeTimeProvider、ClosedLoop（测试辅助），QrCodeIssuerTests、OfflineCompleterTests、IssuancePolicyTests、UserKeyServiceTests、ClosedLoopTests。
+- vectors/m4-roundtrip.json（新增，JTT1179_GENERATE_VECTORS=1 门控生成）。
+
+## 发码编排（PLAN §4.1 / 6.3.1、6.6.1）
+
+- IssueOnline：① Sm2.FromPrivateKey 推导 33B 压缩公钥（request.UserPublicKey33 非空且不一致 → ArgumentException，防公钥错绑）→ ② 构造 QrCodeData（两段签名先占位 0x15 + 64 个 0）→ ③ Sm2.Sign(机构私钥, IssuerSignedBytes) 签第 3～14 字段 → ④ Sm2.Sign(用户私钥, UserSignedBytes) 签第 1～16 字段（含真实机构签名与生成时间）→ ⑤ QrCodeCodec.Encode + ExpiresAt = Now + ValidSeconds。偏移逻辑零复制（复用 IssuerSignedBytes()/UserSignedBytes()/Encode）。
+- IssueOffline：公钥必须由请求提供（平台不持用户私钥），返回 OfflinePayload(0x80, IssuerSignedBytes(195+N), IssuerSignature65)；第 2 字段（数据长度）由客户端编码自算。
+- OfflineCompleter.Complete：按 docs/SPEC-QRCODE.md §2 表 2 偏移手工解析第 3～14 字段（本仓库唯一手写偏移解析处，常量注释标明来源；N 以 payload 长度为准，第 13 字段长度字节被篡改时仍可编码、验签必败），补第 16 字段生成时间与第 17 字段用户签名后 Encode。
+- 版本固定 0x80：PLAN 版本范围 0x80～0xFF，本实现取下界常量 QrCodeIssuer.Version = 0x80，不随机构/业务变化；m2-qr-mid/max 向量版本 0x9A/0xFF 的差异仅影响第 1 字节（两者均在验码器合法区间内，闭环不受影响）。可配置性记 OPEN-QUESTIONS Q16。
+
+## 闭环统计（WP4.4，Issuer.Tests 引用 Jtt1179.Verifier）
+
+- 随机 1000 组（种子 20270101，每次全新中心/机构/用户密钥 + 证书签发；CreatedAt = 1735689600 ± 86400s 随机、自定义域 0～32B 随机、ValidSeconds 60）：IssueOnline → VerifyAsync（clock = CreatedAt+30s）全部 Ok，Data.PaymentAccountNo 一致。测试项目总时长约 10.4s（含该组 ~1000 次完整"证书签发 + 双签发码 + 三重验签"闭环）。
+- 脱机闭环：IssueOffline → Complete → VerifyAsync Ok；篡改载体第 120 字节（支付账户号，码内绝对偏移 123 所在字段）后 Complete 正常编码 → VerifyAsync == IssuerSignatureInvalid。
+- m4-roundtrip 固定向量：非签名区间逐字节相等 + VerifyAsync Ok（签名随机化只记录不断言）。
+
+## 字段篡改 → 结果码表（Theory，首字节 ^0x01，载体 m2-qr-mid 输入、自定义域 5B）
+
+| 字段 | 码内绝对偏移 | 结果码 | 机制 |
+|---|---|---|---|
+| 1 版本 | 0 | UserSignatureInvalid | 0x80^0x01=0x81 仍在 0x80～0xFF，仅用户签名（覆盖 1～16）失效 |
+| 2 数据长度 | 1 | Malformed | 331≠总长-3，decode:BadDataLength |
+| 3 证书（记录头） | 3 | IssuerSignatureInvalid | Parse 不校验记录头；头不在 CA 签名范围（4～12）内，机构签名覆盖 3～14 |
+| 3 证书（偏移 7） | 10 | CertificateInvalid | CA 签名覆盖证书第 4～12 字段（简报"证书内偏移 7"附加行） |
+| 4 支付账户号 | 120 | IssuerSignatureInvalid | 签名覆盖 3～14 |
+| 5 用户账户号 | 136 | IssuerSignatureInvalid | 同上 |
+| 6 发卡机构代码 | 146 | IssuerSignatureInvalid | 同上 |
+| 7 发码平台编号 | 150 | IssuerSignatureInvalid | 同上 |
+| 8 用户账户类型 | 154 | IssuerSignatureInvalid | 0x01→0x00 非保留值，解码仍通过 |
+| 9 单次消费上限 | 155 | IssuerSignatureInvalid | 0x0001F4 仍在 3B 范围 |
+| 10 用户公钥 | 158 | IssuerSignatureInvalid | 0x03→0x02 前缀仍合法 |
+| 11 授权过期时间 | 191 | IssuerSignatureInvalid | 签名覆盖 |
+| 12 有效时间 | 195 | IssuerSignatureInvalid | 60→61 |
+| 13 自定义域长度 | 197 | Malformed | 5→4 与总长不符，decode:BadCustomDataLength |
+| 14 自定义域 | 198 | IssuerSignatureInvalid | 签名覆盖 |
+| 15 机构签名（格式字节） | 203 | Malformed | 0x15→0x14，decode:BadSignatureFormat |
+| 15 机构签名（r 首字节） | 204 | IssuerSignatureInvalid | 格式字节之后的签名本体（简报预期行） |
+| 16 生成时间 | 268 | UserSignatureInvalid | 仅用户签名覆盖 |
+
+## 与简报描述的差异（按实际语义记录）
+
+1. 第 1 字段首字节 ^0x01 后 0x81 仍在版本区间，实际 UserSignatureInvalid；简报预期"Malformed 或 BadVersion"仅在翻转越界（如 ^0xFF）时成立（M3 矩阵 bad-version 已覆盖该路径）。
+2. 第 13 字段（长度字节）与第 15 字段（0x15 格式字节）首字节被解码前置校验拦截，实际 Malformed；简报预期的 IssuerSignatureInvalid 另以偏移 204（r 首字节）行覆盖。
+3. 脱机/联机对比：第 15 字段为 SM2 随机签名，两次独立发码不可能逐字节重合；改为断言"载体第 3～14 字段与联机码逐字节相等 + 补签后除两段签名区间外逐字节相等 + 双签名各自验签通过"，语义等价且更强。
+4. m2-qr-mid/max 版本 0x9A/0xFF：断言第 1 字节为 0x80 后自第 1 字节之后比对（简报即此设计）。
+5. InMemoryReplayStore 构造函数带 TimeProvider（M3 实现），测试内与时钟共用同一 FakeTimeProvider。
+
+## OPEN-QUESTIONS
+
+新增 Q16（版本固定 0x80 的可配置性）；其余无。
+
+## 测试统计
+
+- Jtt1179.Issuer.Tests：43 用例全绿（WP4.1 发码 7 + WP4.2 脱机 4 + WP4.3 策略/密钥 10 + WP4.4 闭环 20（随机 1000 组 1 + 篡改理论 18 + 脱机闭环 2 + 向量回归 1，其中生成用例按门控跳过）+ 门控生成 1）。
+- 全量 dotnet test：193 通过 / 0 失败 / 4 跳过（M1 Q14 Skip + 三个 JTT1179_GENERATE_VECTORS=1 门控生成用例）。
