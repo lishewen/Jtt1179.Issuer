@@ -173,7 +173,9 @@ public static class IssueEndpoints
             user.Status,
             user.ConsecutiveIssues,
             user.WindowStartedAt,
-            IdentityVerifiedRecently: user.IdentityVerifiedAt is { } verified && now - verified < TimeSpan.FromMinutes(30),
+            // H-3：30 分钟"近期已验证"豁免停用（IdentityVerifiedAt 已不能区分复核方式）。
+            // 限额恢复仅由 OTP 复核重置 ConsecutiveIssues 实现（9.5 c) 超限需验证用户身份合法性）。
+            IdentityVerifiedRecently: false,
             user.RiskLevel);
         PolicyDecision decision = policy.Evaluate(state, now);
         if (!decision.Allowed)

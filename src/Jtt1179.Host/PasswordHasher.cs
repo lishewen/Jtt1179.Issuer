@@ -13,6 +13,13 @@ public static class PasswordHasher
     private const int SaltLength = 16;
     private const int HashLength = 32;
 
+    /// <summary>
+    /// 固定哑哈希（M6c WP6.9a M-1 时序抹平）：手机号不存在时对它执行一次等价 PBKDF2 再返回 401，
+    /// 使响应耗时与"存在用户+错口令"一致，阻断耗时侧信道枚举；值不含任何真实口令，固定 16B 盐 + 32B 串。
+    /// </summary>
+    public const string DummyHash =
+        "pbkdf2-sha256$100000$SnR0MTE3OWR1bW15c2FsdA==$Sh0qPQixNRMOo75ubx7doOrURO6uTSQQJ4dPXhOqLyQ=";
+
     /// <summary>生成口令哈希串。</summary>
     public static string Hash(string password)
     {

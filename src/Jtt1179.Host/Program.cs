@@ -91,10 +91,12 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("admin", policy => policy.RequireClaim("role", "admin"));
 });
 
-// 认证会话服务
+// 认证会话服务（M6c WP6.9a：新增登录/复核节流单例，进程内内存计数）
 builder.Services.AddSingleton<OtpStore>();
 builder.Services.AddScoped<SessionValidator>();
 builder.Services.AddSingleton<RefreshThrottle>();
+builder.Services.AddSingleton<LoginThrottle>();
+builder.Services.AddSingleton<ReverifyThrottle>();
 
 // 发码核心（WP5.3）：策略/用户密钥服务/验码器（注册表与防重放单例，白名单每次请求查库）
 builder.Services.AddSingleton<CertificateAuthorityRegistry>();

@@ -121,6 +121,15 @@ public class AuthTests(AuthFixture fixture) : IClassFixture<AuthFixture>
         (_, JsonElement body) = await fixture.Host.LoginAsync(client, phone, "pw-3", "device-1", TestContext.Current.CancellationToken);
         string token = body.GetProperty("token").GetString()!;
 
+        // 先把连续生码计数造到非零（H-3：口令复核不得重置该计数）
+        using (IServiceScope setup = fixture.Host.Factory.Services.CreateScope())
+        {
+            IssuerDbContext setupDb = setup.ServiceProvider.GetRequiredService<IssuerDbContext>();
+            User before = await setupDb.Users.SingleAsync(u => u.Phone == phone, TestContext.Current.CancellationToken);
+            before.ConsecutiveIssues = 7;
+            await setupDb.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
         // 失败：错口令
         HttpResponseMessage wrong = await PostJsonWithTokenAsync(
             client, "/api/v1/auth/reverify", token,
@@ -130,7 +139,7 @@ public class AuthTests(AuthFixture fixture) : IClassFixture<AuthFixture>
         JsonElement wrongBody = JsonDocument.Parse(await wrong.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
         Assert.Equal("reverify-failed", wrongBody.GetProperty("error").GetString());
 
-        // 成功：IdentityVerifiedAt 置为当前、ConsecutiveIssues 清零
+        // 成功：IdentityVerifiedAt 置为当前；ConsecutiveIssues 保持不变（M6c H-3：口令复核不再清零）
         HttpResponseMessage ok = await PostJsonWithTokenAsync(
             client, "/api/v1/auth/reverify", token,
             new { method = "password", value = "pw-3" },
@@ -141,7 +150,7 @@ public class AuthTests(AuthFixture fixture) : IClassFixture<AuthFixture>
         User user = await scope.ServiceProvider.GetRequiredService<IssuerDbContext>()
             .Users.AsNoTracking().SingleAsync(u => u.Phone == phone, TestContext.Current.CancellationToken);
         Assert.NotNull(user.IdentityVerifiedAt);
-        Assert.Equal(0, user.ConsecutiveIssues);
+        Assert.Equal(7, user.ConsecutiveIssues);
     }
 
     [Fact]

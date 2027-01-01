@@ -27,7 +27,7 @@ public static class AuthEndpoints
 
     private static async Task<IResult> LoginAsync(
         LoginRequest request, IssuerDbContext db, JwtTokenIssuer tokens,
-        IOptions<SeedOptions> seed, TimeProvider clock, CancellationToken ct)
+        IOptions<SeedOptions> seed, TimeProvider clock, LoginThrottle loginThrottle, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(request.Phone)
             || string.IsNullOrEmpty(request.Password)
@@ -37,11 +37,30 @@ public static class AuthEndpoints
             return Results.Json(new { error = "invalid-request" }, statusCode: StatusCodes.Status400BadRequest);
         }
 
-        User? user = await db.Users.SingleOrDefaultAsync(u => u.Phone == request.Phone, ct);
-        if (user is null || !PasswordHasher.Verify(user.PasswordHash, request.Password))
+        // M-1 登录节流：连续失败 5 次锁 15 分钟；对不存在的手机号同样计数，不泄露注册状态
+        if (loginThrottle.IsLocked(request.Phone, out int loginRetryAfter))
         {
+            return Results.Json(
+                new { error = "login-locked", retryAfterSeconds = loginRetryAfter },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
+        User? user = await db.Users.SingleOrDefaultAsync(u => u.Phone == request.Phone, ct);
+        if (user is null)
+        {
+            // M-1 时序抹平：手机号不存在也对固定哑哈希执行一次等价 PBKDF2，响应耗时与存在用户一致
+            PasswordHasher.Verify(PasswordHasher.DummyHash, request.Password);
+            loginThrottle.RegisterFailure(request.Phone);
             return Results.Json(new { error = "invalid-credentials" }, statusCode: StatusCodes.Status401Unauthorized);
         }
+
+        if (!PasswordHasher.Verify(user.PasswordHash, request.Password))
+        {
+            loginThrottle.RegisterFailure(request.Phone);
+            return Results.Json(new { error = "invalid-credentials" }, statusCode: StatusCodes.Status401Unauthorized);
+        }
+
+        loginThrottle.Reset(request.Phone);
 
         if (user.Status == AccountStatus.Frozen)
         {
@@ -117,16 +136,26 @@ public static class AuthEndpoints
 
     private static async Task<IResult> ReverifyAsync(
         ReverifyRequest request, ClaimsPrincipal principal, IssuerDbContext db, OtpStore otpStore,
-        TimeProvider clock, CancellationToken ct)
+        ReverifyThrottle reverifyThrottle, TimeProvider clock, CancellationToken ct)
     {
         if (!Guid.TryParse(principal.FindFirstValue("sub"), out Guid userId))
         {
             return Results.Json(new { error = "session-invalid" }, statusCode: StatusCodes.Status401Unauthorized);
         }
 
+        // H-3/H-4 复核节流：连续失败 5 次锁 15 分钟，阻断 OTP 在线爆破与口令连击
+        string userIdKey = userId.ToString();
+        if (reverifyThrottle.IsLocked(userIdKey, out int reverifyRetryAfter))
+        {
+            return Results.Json(
+                new { error = "reverify-locked", retryAfterSeconds = reverifyRetryAfter },
+                statusCode: StatusCodes.Status429TooManyRequests);
+        }
+
         User? user = await db.Users.FindAsync([userId], ct);
         if (user is null)
         {
+            reverifyThrottle.RegisterFailure(userIdKey);
             return Results.Json(new { error = "reverify-failed" }, statusCode: StatusCodes.Status401Unauthorized);
         }
 
@@ -138,12 +167,19 @@ public static class AuthEndpoints
         };
         if (!ok)
         {
+            reverifyThrottle.RegisterFailure(userIdKey);
             return Results.Json(new { error = "reverify-failed" }, statusCode: StatusCodes.Status401Unauthorized);
         }
 
-        // 9.5 c)：身份复核通过 → 重置连续生码计数并刷新验证时刻
+        reverifyThrottle.Reset(userIdKey);
+
+        // 9.6 复核通过 → 刷新验证时刻。H-3：口令复核不重置连续生码计数（强因子才解除风控）；
+        // 仅 OTP（9.6 b) 动态码）复核重置计数，继续满足 9.5 c) "超过限制需验证用户身份合法性"。
         user.IdentityVerifiedAt = clock.GetUtcNow();
-        user.ConsecutiveIssues = 0;
+        if (string.Equals(request.Method, "otp", StringComparison.Ordinal))
+        {
+            user.ConsecutiveIssues = 0;
+        }
         await db.SaveChangesAsync(ct);
         return Results.NoContent();
     }

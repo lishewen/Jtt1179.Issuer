@@ -93,6 +93,13 @@ public class IssueTests(IssueFixture fixture) : IClassFixture<IssueFixture>
         return await client.SendAsync(request, ct);
     }
 
+    private async Task<HttpResponseMessage> PostWithTokenAsync(HttpClient client, string url, string token, CancellationToken ct)
+    {
+        using HttpRequestMessage request = new(HttpMethod.Post, url);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+        return await client.SendAsync(request, ct);
+    }
+
     [Fact]
     public async Task ApplyOnline_VerifierReturnsOk()
     {
@@ -172,9 +179,16 @@ public class IssueTests(IssueFixture fixture) : IClassFixture<IssueFixture>
         JsonElement limitedBody = JsonDocument.Parse(await limited.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
         Assert.Equal("identity-verification-required", limitedBody.GetProperty("error").GetString());
 
-        // 身份复核（密码）→ 计数清零 → 再发码成功
+        // M6c H-3：口令复核不再解除限额（见 PentestRegressionTests.PasswordReverify_DoesNotResetConsecutiveIssues）；
+        // 本用例按 9.5 c) 以 OTP 动态码复核（强因子）→ 计数清零 → 再发码成功
+        HttpResponseMessage otpResponse = await PostWithTokenAsync(
+            client, "/api/v1/auth/otp", token, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, otpResponse.StatusCode);
+        JsonElement otpBody = JsonDocument.Parse(await otpResponse.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).RootElement;
+        string code = otpBody.GetProperty("code").GetString()!;
+
         HttpResponseMessage reverify = await PostJsonWithTokenAsync(
-            client, "/api/v1/auth/reverify", token, new { method = "password", value = password }, TestContext.Current.CancellationToken);
+            client, "/api/v1/auth/reverify", token, new { method = "otp", value = code }, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.NoContent, reverify.StatusCode);
 
         HttpResponseMessage after = await PostJsonWithTokenAsync(
