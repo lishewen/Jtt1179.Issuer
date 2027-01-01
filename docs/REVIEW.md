@@ -437,3 +437,20 @@ ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 
   - 运行级：临时 SQLite 库先 dotnet ef database update（Host 不自动建表），JTT1179_MASTER_KEY/Jwt:SigningKey 走环境变量，seed admin 登录 → 管理 API 建档 → certificate-request → CLI cert issue（中心密钥临时生成）→ PUT certificate → apply online 得到 qrBase64；对 host.log grep 口令明文、token、主密钥/JWT 密钥、中心私钥 hex、码值 base64/hex 共 7 个真实敏感值 → 0 命中。
   - 脚本输出："log-hygiene OK (0 hits)"，退出码 0。
 - 全量门禁：dotnet build 0 警告 0 错误；dotnet test 223 通过 / 0 失败 / 4 跳过（与前链一致的向量生成门控）。
+
+### WP6.2 性能基准（BenchmarkDotNet + 端到端时延）
+
+- 工程tests/Jtt1179.Benchmarks（Exe，中央包管理版本统一 0.15.8，已入 sln；BenchmarkDotNet.Artifacts/ 进 .gitignore）。两种模式：
+  - 微基准：`dotnet run -c Release --project tests/Jtt1179.Benchmarks -- --filter '*'`（仓库根运行，vectors/ 相对 CWD 读取，与既有向量约定一致）。
+    - IssueOnlineBenchmark：m2-qr-min 向量输入 → QrCodeIssuer.IssueOnline（两级 SM2 签名、332B 码值）。
+    - VerifierOkBenchmark：m2 码值 + m4-roundtrip 中心密钥 → QrCodeVerifier.VerifyAsync Ok 路径（证书链 + 两级验签 + 白名单 + 有效期；PassThroughReplayStore 排除防重放开销；固定时钟 = 建码 +5s；GlobalSetup 内断言 Ok，不匹配直接失败）。
+  - 端到端时延：`dotnet run -c Release --project tests/Jtt1179.Benchmarks -- --latency` → WAF + SQLite 内存库（保持连接）+ 真实时钟；种子 admin 登录 → 管理链建档 → certificate-request → 进程内中心签发 → PUT certificate；预热 30 次、计时 300 次 POST /api/v1/qrcode/apply(online)；输出 p50/p95/p99/max，p95 ≥ 50ms 退出码 1（CI 可门禁）。
+- 结果（Apple M4, .NET 11.0.1 Arm64, 3 预热 5 迭代, MemoryDiagnoser，2027-01-01）：
+  - IssueOnline：Mean 2.218 ms，Allocated 8.16 MB/op；VerifyOk：Mean 3.227 ms，Allocated 12.95 MB/op。
+  - --latency：p50=4.354ms，p95=4.819ms，p99=4.964ms，max=5.189ms → 4.819 < 50ms 阈值，退出码 0。
+- 观察（基线记录，非本工作包修复项）：验码单次托管分配 ~13MB、Gen0 回收 ~1.6 次/操作，发码 ~8MB；疑与 SM2 引擎临时分配有关，列为后续优化候选。
+- 与简报描述的差异（偏离项）：
+  1. BDN 0.15.8 未识别 net11.0 运行时：CsProj 工具链 SDK 校验抛 NotImplementedException；[InProcess] 属性在该路径不生效 → 代码级 ManualConfig + Job.Default.WithToolchain(InProcessEmitToolchain.Instance)（进程内运行，无子项目生成）。
+  2. 自定义 exe 入口时 WAF 无法自动定位被测应用内容根（xunit.v3 运行器场景才能自动解析）→ 入口程序集声明 [WebApplicationFactoryContentRoot("Jtt1179.Host", "../../../../../src/Jtt1179.Host", "Jtt1179.Host.csproj", "1")]。
+  3. --latency 复用 Host 构建期种子 admin（配置 Seed:AdminPhone/AdminPassword），不再手动插用户（同手机号唯一约束冲突）。
+  4. ManageCertificateAsync 链中中心密钥临时生成（非向量密钥），与 M5b AdminTests 同链同语义。

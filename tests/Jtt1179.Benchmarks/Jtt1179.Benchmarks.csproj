@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <!-- WP6.2 基准：BenchmarkSwitcher（IssueOnline / VerifyOk，SimpleJob 3 预热 5 迭代 + MemoryDiagnoser）
+       与 latency 参数端到端时延模式（WAF + SQLite 内存库，N=300 POST /api/v1/qrcode/apply，p95 阈值 50ms）。 -->
+
+  <ItemGroup>
+    <PackageReference Include="BenchmarkDotNet" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <ProjectReference Include="..\..\src\Jtt1179.Core\Jtt1179.Core.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Crypto\Jtt1179.Crypto.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Issuer\Jtt1179.Issuer.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Verifier\Jtt1179.Verifier.csproj" />
+    <ProjectReference Include="..\..\src\Jtt1179.Host\Jtt1179.Host.csproj" />
+  </ItemGroup>
+
+</Project>
