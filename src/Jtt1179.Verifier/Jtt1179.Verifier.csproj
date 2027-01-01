@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 受理端验码（独立测试神谕）。依赖 Core、Crypto。 -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jtt1179.Core\Jtt1179.Core.csproj" />
+    <ProjectReference Include="..\Jtt1179.Crypto\Jtt1179.Crypto.csproj" />
+  </ItemGroup>
+
+</Project>

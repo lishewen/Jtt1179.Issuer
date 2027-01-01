@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 二进制码值与 QR 图互转。只依赖 Core。 -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jtt1179.Core\Jtt1179.Core.csproj" />
+  </ItemGroup>
+
+</Project>

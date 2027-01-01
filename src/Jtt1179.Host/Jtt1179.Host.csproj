@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- ASP.NET Core 宿主：API、认证、EF Core。依赖 Issuer、Verifier。 -->
+
+  <ItemGroup>
+    <ProjectReference Include="..\Jtt1179.Issuer\Jtt1179.Issuer.csproj" />
+    <ProjectReference Include="..\Jtt1179.Verifier\Jtt1179.Verifier.csproj" />
+  </ItemGroup>
+
+</Project>
