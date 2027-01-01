@@ -2,8 +2,10 @@ using System.Globalization;
 using System.Text.Json;
 using Jtt1179.Core;
 using Jtt1179.Crypto;
+using Jtt1179.Host.Data;
 using Jtt1179.Issuer;
 using Jtt1179.Verifier;
+using Microsoft.EntityFrameworkCore;
 using QRCoder;
 
 namespace Jtt1179.Tools;
@@ -54,6 +56,9 @@ public static class CommandRunner
     private static readonly IReadOnlySet<string> ParseOptions = new HashSet<string> { "qr" };
 
     private static readonly IReadOnlySet<string> VectorsExportOptions = new HashSet<string> { "out" };
+
+    private static readonly IReadOnlySet<string> KeysRotateOptions =
+        new HashSet<string> { "provider", "connection", "old-master", "new-master" };
 
     /// <summary>CLI 用户错误（stderr 一行 + 退出码 1）。</summary>
     private sealed class CliException(string message) : Exception(message);
@@ -111,6 +116,8 @@ public static class CommandRunner
                 return ParseQr(OptionSet.Parse(rest, ParseOptions, EmptyRepeatable));
             case "vectors" when rest.Length > 0 && rest[0] == "export":
                 return VectorsExport(OptionSet.Parse(rest[1..], VectorsExportOptions, EmptyRepeatable));
+            case "keys" when rest.Length > 0 && rest[0] == "rotate":
+                return KeysRotate(OptionSet.Parse(rest[1..], KeysRotateOptions, EmptyRepeatable));
             default:
                 throw new CliException(Usage());
         }
@@ -127,6 +134,7 @@ public static class CommandRunner
           qr png --qr <hex|base64> --out <file.png> [--size 512]
           parse --qr <hex|base64>
           vectors export --out <dir>
+          keys rotate --provider Sqlite|Postgres --connection <连接串|路径> --old-master <b64|env:VAR> --new-master <b64|env:VAR>
         说明：stdout 只输出一个 JSON 对象（缩进 2 空格）；错误输出 stderr 一行并返回退出码 1。
         ca init 固定开发常量：机构代码 E1E2E3E4、serial 000001、证书失效日期 1299、中心公钥索引 01。
         """;
@@ -442,6 +450,67 @@ public static class CommandRunner
         }
 
         return JsonSerializer.Serialize(new { count, dir = Path.GetFullPath(outDir) }, JsonOptions);
+    }
+
+    // ── keys rotate：主密钥轮换（WP6.1，事务内改写 user_keys + issuer_profile 密文）──
+
+    private static string KeysRotate(OptionSet options)
+    {
+        string provider = options.Require("provider");
+        string connection = options.Require("connection");
+        byte[] oldMaster = MasterKeyArg(options.Require("old-master"), "old-master");
+        byte[] newMaster = MasterKeyArg(options.Require("new-master"), "new-master");
+
+        var builder = new DbContextOptionsBuilder<IssuerDbContext>();
+        switch (provider)
+        {
+            case "Sqlite":
+                builder.UseSqlite(connection);
+                break;
+            case "Postgres":
+                builder.UseNpgsql(connection);
+                break;
+            default:
+                throw new CliException("--provider 必须为 Sqlite 或 Postgres");
+        }
+
+        using var db = new IssuerDbContext(builder.Options);
+        int rotated = KeyRotationService.RotateAsync(db, oldMaster, newMaster, CancellationToken.None)
+            .GetAwaiter().GetResult();
+        return JsonSerializer.Serialize(new { rotated, provider, connection }, JsonOptions);
+    }
+
+    /// <summary>主密钥参数：base64 字面量或 env:VAR（读环境变量）；解码后必须恰 16 字节。</summary>
+    private static byte[] MasterKeyArg(string value, string option)
+    {
+        string raw = value;
+        if (value.StartsWith("env:", StringComparison.Ordinal))
+        {
+            string name = value[4..];
+            raw = Environment.GetEnvironmentVariable(name)
+                ?? throw new CliException($"环境变量 {name} 未设置（--{option}）");
+            if (raw.Length == 0)
+            {
+                throw new CliException($"环境变量 {name} 为空（--{option}）");
+            }
+        }
+
+        byte[] key;
+        try
+        {
+            key = Convert.FromBase64String(raw);
+        }
+        catch (FormatException)
+        {
+            throw new CliException($"--{option} 不是合法 base64");
+        }
+
+        if (key.Length != 16)
+        {
+            throw new CliException($"--{option} 解码后必须为 16 字节，实际 {key.Length}");
+        }
+
+        return key;
     }
 
     // ── 参数解析与格式助手 ──

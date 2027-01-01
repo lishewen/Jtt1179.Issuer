@@ -51,7 +51,7 @@ public static class MasterKeyResolver
             UnixFileMode mode = File.GetUnixFileMode(path);
             if (mode.HasFlag(UnixFileMode.GroupWrite) || mode.HasFlag(UnixFileMode.OtherWrite))
             {
-                logger?.LogWarning("主密钥文件 {MasterKeyFile} 权限包含组/其他写位，建议收紧为 0600", path);
+                logger?.LogWarning("主密钥文件 {KeyFilePath} 权限包含组/其他写位，建议收紧为 0600", path);
             }
         }
         catch (IOException)

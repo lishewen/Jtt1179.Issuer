@@ -4,7 +4,8 @@
     <OutputType>Exe</OutputType>
   </PropertyGroup>
 
-  <!-- CLI：jtt1179 ca/cert/qr/parse/vectors。依赖 Core/Crypto/Issuer/Verifier；PNG 用 QRCoder（PngByteQRCode）。 -->
+  <!-- CLI：jtt1179 ca/cert/qr/parse/vectors/keys。依赖 Core/Crypto/Issuer/Verifier；PNG 用 QRCoder（PngByteQRCode）。
+       keys rotate 经 Jtt1179.Host（WP6.1）使用 Host 的 IssuerDbContext 与 KeyRotationService。 -->
 
   <ItemGroup>
     <PackageReference Include="QRCoder" />
@@ -12,6 +13,7 @@
     <ProjectReference Include="..\Jtt1179.Crypto\Jtt1179.Crypto.csproj" />
     <ProjectReference Include="..\Jtt1179.Issuer\Jtt1179.Issuer.csproj" />
     <ProjectReference Include="..\Jtt1179.Verifier\Jtt1179.Verifier.csproj" />
+    <ProjectReference Include="..\Jtt1179.Host\Jtt1179.Host.csproj" />
   </ItemGroup>
 
 </Project>

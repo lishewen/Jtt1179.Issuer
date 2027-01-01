@@ -424,3 +424,16 @@ ca init（exit 0，stderr WARNING）→ cert issue（117B 证书：240101000001 
 - 管理 API 全部 admin 策略；/admin/status 不含任何私钥；证书不可解析时 certificateExpiryEnd 为 null。
 - 冒烟用密钥由运行时生成，/tmp 临时文件跑完即删；仓库内无任何真实密钥。
 
+
+## M6a 加固与外部验收
+
+### WP6.1 主密钥轮换 + 日志卫生
+
+- KeyRotationService（Host/Data）：事务内 user_keys.ProtectedPrivateKey 与 issuer_profile.ProtectedIssuerPrivateKey 全部旧主密钥 Unprotect → 新主密钥 Protect，返回改写行数；任一条解密失败（CryptographicException）事务回滚，库中密文不变。KeyProtector 构造前置校验 16 字节长度。
+- CLI：jtt1179 keys rotate --provider Sqlite|Postgres --connection <...> --old-master/--new-master <base64|env:VAR>，输出 {rotated, provider, connection}；解析失败（非 base64、非 16 字节、未知 provider、env 未设置）stderr 一行 + 退出码 1（冒烟验证）。Tools csproj 加 Jtt1179.Host 引用（简报允许的两种方式取前者）。
+- 集成测试 RotationTests 2 例：轮换后旧密钥 Unprotect 抛 CryptographicException、新密钥解出原明文、行数=3；错旧密钥抛 CryptographicException 且密文逐字节未变（事务回滚）。
+- 日志卫生（scripts/log-hygiene-check.sh + log-hygiene-flow.py，/tmp 临时库与临时文件跑完即删）：
+  - 源码级：grep Host/Tools 全部 Console.Write*/ILogger.Log* 调用行剥掉 "路径:行号:" 前缀后匹配 PrivateKey|qrBase64|qrHex|Password|MasterKey|SigningKey|token → 0 命中。偏离项：MasterKeyResolver 警告占位符 {MasterKeyFile} 改名 {KeyFilePath}（文件名本身含 MasterKey 会误命中，结构化日志占位符名不进日志输出，语义不变）。
+  - 运行级：临时 SQLite 库先 dotnet ef database update（Host 不自动建表），JTT1179_MASTER_KEY/Jwt:SigningKey 走环境变量，seed admin 登录 → 管理 API 建档 → certificate-request → CLI cert issue（中心密钥临时生成）→ PUT certificate → apply online 得到 qrBase64；对 host.log grep 口令明文、token、主密钥/JWT 密钥、中心私钥 hex、码值 base64/hex 共 7 个真实敏感值 → 0 命中。
+  - 脚本输出："log-hygiene OK (0 hits)"，退出码 0。
+- 全量门禁：dotnet build 0 警告 0 错误；dotnet test 223 通过 / 0 失败 / 4 跳过（与前链一致的向量生成门控）。
