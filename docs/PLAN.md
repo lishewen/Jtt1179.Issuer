@@ -375,7 +375,7 @@ public sealed class IssuancePolicy(IssuancePolicyOptions options)
 | WP4.3 密钥分配与策略 | UserKeyService、IssuancePolicy | 9.5 a) 时效可配；c) 连续生码超限→RequiresIdentityVerification；Frozen/Closed→拒绝 | 策略单测 6 个：正常、超限、已验证可放行、冻结、关闭、风控等级高拒绝 |
 | WP4.4 闭环测试 | Issuer.Tests 引用 Verifier | 随机 1000 组密钥/时间；逐字段单字节篡改 | 全部 Ok；每个篡改都不 Ok；记录 1 组到 vectors/M4-roundtrip.json |
 
-### M5 平台宿主与工具（Jtt1179.Host、Jtt1179.Tools）
+### M5 平台宿主与工具（Jtt1179.Host、Jtt1179.Tools）——拆为 M5a（WP5.1/5.2/5.3/5.6）与 M5b（WP5.4/5.5）两条链；接口契约见 docs/briefs/M5a.md
 | WP | 目标 | 要点 | 验收 |
 |---|---|---|---|
 | WP5.1 数据模型 | EF Core 实体：User、UserKey、IssuedCode（审计）、LoginSession、IssuerProfileEntity、InstitutionWhitelist；开发 SQLite / 生产 PostgreSQL（Npgsql） | 主密钥、机构私钥只用 KeyProtector 密文列 | 迁移可生成；仓储单测（SQLite 内存） |
